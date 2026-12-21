@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Camera,
   ChevronDown,
   ChevronUp,
   FolderPlus,
@@ -91,6 +92,7 @@ export function InventoryPage() {
   const [catOpen, setCatOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [photoEditTarget, setPhotoEditTarget] = useState<ProductRecord | null>(null);
 
   const [catName, setCatName] = useState("");
   const [form, setForm] = useState({
@@ -278,6 +280,19 @@ export function InventoryPage() {
     }
   };
 
+  const handleUpdateItemPhoto = async (urls: string[]) => {
+    if (!photoEditTarget) return;
+    try {
+      const nextUrl = urls[0] ?? "";
+      await commerceService.updateProduct(photoEditTarget._id, { imageUrl: nextUrl });
+      setPhotoEditTarget(null);
+      toast.success(t("Item photo updated!", "सामान की फोटो अपडेट हो गई!"));
+      void loadData();
+    } catch (err) {
+      toast.error(extractApiError(err).message);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <OdooControlPanel
@@ -376,17 +391,24 @@ export function InventoryPage() {
                       className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-muted/30"
                     >
                       <div className="flex min-w-0 items-center gap-3">
-                        {p.imageUrl ? (
-                          <img
-                            src={p.imageUrl}
-                            alt={p.name}
-                            className="h-10 w-10 shrink-0 rounded-xl border object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-                            <Package className="h-4 w-4" />
-                          </div>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setPhotoEditTarget(p)}
+                          title={t("Click to capture or upload photo", "फोटो खींचने या बदलने के लिए दबाएं")}
+                          className="relative shrink-0 rounded-xl transition hover:opacity-85"
+                        >
+                          {p.imageUrl ? (
+                            <img
+                              src={p.imageUrl}
+                              alt={p.name}
+                              className="h-10 w-10 rounded-xl border object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                              <Camera className="h-4 w-4" />
+                            </div>
+                          )}
+                        </button>
                         <div className="min-w-0">
                           <p className="truncate text-sm font-bold">{p.name}</p>
                           <p className="text-xs text-muted-foreground">
@@ -449,17 +471,27 @@ export function InventoryPage() {
                     <CardContent className="space-y-3 p-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          {p.imageUrl ? (
-                            <img
-                              src={p.imageUrl}
-                              alt={p.name}
-                              className="h-14 w-14 shrink-0 rounded-2xl border object-cover shadow-xs"
-                            />
-                          ) : (
-                            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
-                              <Package className="h-6 w-6" />
-                            </div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setPhotoEditTarget(p)}
+                            title={t("Click to capture or upload photo", "फोटो खींचने या बदलने के लिए दबाएं")}
+                            className="group relative shrink-0 rounded-2xl transition hover:scale-105"
+                          >
+                            {p.imageUrl ? (
+                              <img
+                                src={p.imageUrl}
+                                alt={p.name}
+                                className="h-14 w-14 rounded-2xl border object-cover shadow-xs"
+                              />
+                            ) : (
+                              <div className="flex h-14 w-14 flex-col items-center justify-center rounded-2xl border border-dashed border-amber-400 bg-amber-100/80 text-amber-700">
+                                <Camera className="h-5 w-5" />
+                              </div>
+                            )}
+                            <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border bg-card text-primary shadow-sm">
+                              <Camera className="h-3 w-3" />
+                            </span>
+                          </button>
                           <div className="min-w-0">
                             <p className="truncate text-base font-bold">{p.name}</p>
                             <p className="text-xs text-muted-foreground">
@@ -535,74 +567,6 @@ export function InventoryPage() {
           {lowStock.length === 0 ? (
             <Card className="rounded-2xl border p-8 text-center text-sm text-muted-foreground">
               {t("Everything is well stocked right now!", "सभी सामान पर्याप्त मात्रा में हैं!")}
-            </Card>
-          ) : viewMode === "list" ? (
-            <Card className="overflow-hidden rounded-2xl border">
-              <div className="divide-y">
-                {products.map((p) => {
-                  const qty = (p.totalStockMilli ?? 0) / 1000;
-                  const low = (p.totalStockMilli ?? 0) <= p.minStockMilli;
-                  return (
-                    <div
-                      key={p._id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-muted/30"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        {p.imageUrl ? (
-                          <img
-                            src={p.imageUrl}
-                            alt={p.name}
-                            className="h-10 w-10 shrink-0 rounded-xl border object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-                            <Package className="h-4 w-4" />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-bold">{p.name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {formatPaiseToInr(p.sellingPricePaise)} / {p.unit} • GST{" "}
-                            {formatBpsToPercent(p.gstRateBps)}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={low ? "destructive" : "success"} className="rounded-full">
-                          {qty} {p.unit}
-                        </Badge>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-8 rounded-lg px-2"
-                          onClick={() => void handleQuickAdjust(p._id, "OUT", 1)}
-                        >
-                          -1
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-8 rounded-lg px-2"
-                          onClick={() => void handleQuickAdjust(p._id, "IN", 1)}
-                        >
-                          +1
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8 text-destructive"
-                          onClick={() => void handleArchiveProduct(p._id)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
             </Card>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -1060,6 +1024,32 @@ export function InventoryPage() {
               {t("Transfer Now", "अभी भेजें")}
             </Button>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Quick Add / Capture Photo Dialog on Existing Item */}
+      <Dialog open={photoEditTarget !== null} onOpenChange={(o) => !o && setPhotoEditTarget(null)}>
+        <DialogContent className="max-w-md rounded-3xl">
+          <DialogHeader>
+            <DialogTitle>
+              {photoEditTarget?.name ?? t("Item Photo", "सामान की फोटो")}
+            </DialogTitle>
+            <DialogDescription>
+              {t(
+                "Capture with camera or choose an image from files.",
+                "कैमरे से फोटो खींचें या फ़ाइल से चुनें।"
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          {photoEditTarget ? (
+            <PhotoUploadPicker
+              entityType="PRODUCT"
+              value={photoEditTarget.imageUrl ? [photoEditTarget.imageUrl] : []}
+              onChange={(urls) => void handleUpdateItemPhoto(urls)}
+              labelEn="Camera or Upload Item Photo"
+              labelHi="कैमरा फोटो या अपलोड करें"
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
     </div>

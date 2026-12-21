@@ -29,7 +29,7 @@ describe("Health API & MongoDB Integration", () => {
     expect(response.body.requestId).toBe("phase1-health-check");
     expect(response.body.data.status).toBe("healthy");
     expect(response.body.data.database.state).toBe("connected");
-    expect(response.body.data.database.databaseName).toBe("upayog_test");
+    expect(response.body.data.database.databaseName).toBe(mongoose.connection.name);
   });
 
   it("GET /api/v1/health?includeDetails=false omits database block", async () => {

@@ -133,6 +133,11 @@ export const commerceService = {
     return res.data.data.product as ProductRecord;
   },
 
+  async updateProduct(productId: string, input: Record<string, unknown>) {
+    const res = await apiClient.patch(`/inventory/${productId}`, input);
+    return res.data.data.product as ProductRecord;
+  },
+
   async archiveProduct(productId: string) {
     await apiClient.delete(`/inventory/${productId}`);
   },
