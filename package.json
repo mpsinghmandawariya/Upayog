@@ -1,0 +1,15 @@
+{
+  "name": "upayog-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Upayog - Multi-Tenant Business Management SaaS Platform",
+  "scripts": {
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
+    "lint": "npm --prefix server run lint && npm --prefix client run lint",
+    "test:server": "npm --prefix server test",
+    "test:client": "npm --prefix client test"
+  }
+}

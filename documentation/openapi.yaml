@@ -1,0 +1,96 @@
+openapi: 3.0.3
+info:
+  title: Upayog — Unified Business Management SaaS API
+  version: 1.0.0
+  description: >
+    Multi-tenant modular monolithic REST API for managing multi-industry businesses
+    (Textile, Grocery, Hardware, Electrical, Mobile, Medical, Jewellery, Wholesale,
+    Gold Loan, Rental, and Custom businesses).
+servers:
+  - url: http://localhost:5000/api/v1
+    description: Local Development Server
+tags:
+  - name: Health
+    description: Service and database health checks
+  - name: System
+    description: Canonical business categories, roles, units, and platform metadata
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Service and database health status
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+        "503":
+          description: Service degraded (e.g., database disconnected)
+  /health/db:
+    get:
+      tags: [Health]
+      summary: Live MongoDB ping and topology diagnostics
+      responses:
+        "200":
+          description: MongoDB ping succeeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+        "503":
+          description: MongoDB connection unavailable
+  /system/meta:
+    get:
+      tags: [System]
+      summary: Fetch canonical platform metadata (business types, roles, units, payment modes)
+      parameters:
+        - in: query
+          name: category
+          schema:
+            type: string
+          description: Optional business category code filter (e.g., TEXTILE, JEWELLERY, RENTAL)
+      responses:
+        "200":
+          description: Canonical metadata returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, message, requestId, timestamp]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          type: object
+          nullable: true
+        meta:
+          type: object
+          nullable: true
+        error:
+          type: object
+          nullable: true
+          properties:
+            code:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+        requestId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time

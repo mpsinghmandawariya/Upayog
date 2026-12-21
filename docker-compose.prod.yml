@@ -1,0 +1,65 @@
+services:
+  mongodb:
+    image: mongo:8.0
+    container_name: upayog-mongodb-prod
+    restart: unless-stopped
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongodb_prod_data:/data/db
+    healthcheck:
+      test: >
+        mongosh --quiet --eval "
+        try { rs.status().ok }
+        catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongodb:27017' }] }).ok }"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  redis:
+    image: redis:7-alpine
+    container_name: upayog-redis-prod
+    restart: unless-stopped
+    volumes:
+      - redis_prod_data:/data
+
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: upayog-server
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      API_PREFIX: /api/v1
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8080}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/upayog_prod?replicaSet=rs0}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set strong JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set strong JWT_REFRESH_SECRET}
+      KYC_ENCRYPTION_KEY: ${KYC_ENCRYPTION_KEY:?Set strong KYC_ENCRYPTION_KEY}
+      ALLOW_DEV_OTP_ECHO: "false"
+    ports:
+      - "5000:5000"
+
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    container_name: upayog-client
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "8080:80"
+
+volumes:
+  mongodb_prod_data:
+  redis_prod_data:
