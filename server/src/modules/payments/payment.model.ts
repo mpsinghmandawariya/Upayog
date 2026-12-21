@@ -73,7 +73,13 @@ const paymentSchema = new Schema<IPayment>(
 );
 
 paymentSchema.index({ businessId: 1, receiptNumber: 1 }, { unique: true });
-paymentSchema.index({ businessId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
+paymentSchema.index(
+  { businessId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: "string" } }
+  }
+);
 paymentSchema.index({ businessId: 1, paymentDate: -1 });
 paymentSchema.index({ businessId: 1, referenceType: 1, referenceId: 1 });
 

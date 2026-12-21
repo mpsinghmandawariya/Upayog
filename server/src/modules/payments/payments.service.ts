@@ -30,12 +30,13 @@ export interface RecordPaymentInput {
 
 export async function recordPaymentRecord(input: RecordPaymentInput) {
   const opts = input.session ? { session: input.session } : undefined;
+  const idempotencyKey = input.idempotencyKey?.trim() || undefined;
 
-  if (input.idempotencyKey) {
+  if (idempotencyKey) {
     const existing = await PaymentModel.findOne(
       {
         businessId: input.businessId,
-        idempotencyKey: input.idempotencyKey
+        idempotencyKey
       },
       null,
       opts
@@ -46,7 +47,7 @@ export async function recordPaymentRecord(input: RecordPaymentInput) {
   }
 
   const receiptNumber = `RCP-${Date.now().toString(36).toUpperCase()}-${crypto
-    .randomBytes(2)
+    .randomBytes(5)
     .toString("hex")
     .toUpperCase()}`;
 
@@ -63,7 +64,7 @@ export async function recordPaymentRecord(input: RecordPaymentInput) {
         amountPaise: input.amountPaise,
         paymentMode: input.paymentMode,
         status: input.status ?? "CAPTURED",
-        idempotencyKey: input.idempotencyKey,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
         gatewayProvider: input.gatewayProvider,
         gatewayOrderId: input.gatewayOrderId,
         gatewayPaymentId: input.gatewayPaymentId,
@@ -122,7 +123,7 @@ export async function createGatewayOrderAdapter(input: {
   return {
     configured: provider !== "UNCONFIGURED",
     mode: provider === "UNCONFIGURED" ? "DEV_ADAPTER" : "LIVE",
-    gatewayOrderId,
+    gatewayOrderId: payment.gatewayOrderId || gatewayOrderId,
     paymentId: payment._id.toString(),
     status: payment.status
   };

@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { ClientSession } from "mongoose";
 import { env } from "../../config/env";
 import { PAYMENT_MODES } from "../../config/businessCatalog";
 import {
@@ -16,8 +17,53 @@ import { BusinessModel } from "../businesses/business.model";
 import { CustomerModel } from "../customers/customer.model";
 import { applyStockDelta } from "../inventory/inventory.service";
 import { ProductModel } from "../inventory/product.model";
+import { StockBalanceModel } from "../inventory/stockBalance.model";
 import { recordPaymentRecord } from "../payments/payments.service";
 import { ISale, ISaleLineSnapshot, SaleItemModel, SaleModel, SalesReturnModel } from "./sale.model";
+
+/**
+ * Verifies aggregate requested stock per SKU/variant before allocating an invoice
+ * number or inserting a Sale row, preventing orphaned invoices and wasted sequences
+ * on standalone MongoDB instances without multi-document rollback.
+ */
+async function assertStockAvailableForSale(input: {
+  businessId: string;
+  branchId: string;
+  lineSnapshots: ISaleLineSnapshot[];
+  allowNegativeStock: boolean;
+  session: ClientSession | null;
+}) {
+  if (input.allowNegativeStock) {
+    return;
+  }
+
+  const requestedBySku = new Map<string, number>();
+  for (const line of input.lineSnapshots) {
+    const key = `${line.productId.toString()}::${line.variantSku}`;
+    requestedBySku.set(key, (requestedBySku.get(key) ?? 0) + line.quantityMilli);
+  }
+
+  const opts = input.session ? { session: input.session } : undefined;
+  for (const [key, requestedMilli] of requestedBySku.entries()) {
+    const [productId, variantSku] = key.split("::");
+    const balance = await StockBalanceModel.findOne(
+      {
+        businessId: input.businessId,
+        branchId: input.branchId,
+        productId,
+        variantSku
+      },
+      null,
+      opts
+    );
+    const availableMilli = balance?.quantityMilli ?? 0;
+    if (availableMilli - requestedMilli < 0) {
+      throw new BadRequestError(
+        `Insufficient stock (available ${availableMilli / 1000}, requested ${requestedMilli / 1000})`
+      );
+    }
+  }
+}
 
 export interface CreateSaleItemInput {
   productId: string;
@@ -226,11 +272,25 @@ export async function createSaleInvoice(input: {
     const status: "PAID" | "PARTIAL" | "ISSUED" =
       duePaise === 0 ? "PAID" : paidPaise > 0 ? "PARTIAL" : "ISSUED";
 
-    const seq = business.invoiceNextSeq;
-    business.invoiceNextSeq = seq + 1;
-    await business.save(opts);
+    await assertStockAvailableForSale({
+      businessId: input.businessId,
+      branchId: branch._id.toString(),
+      lineSnapshots,
+      allowNegativeStock: input.allowNegativeStock,
+      session
+    });
 
-    const invoiceNumber = `${business.invoicePrefix}-${String(seq).padStart(5, "0")}`;
+    const seqBusiness = await BusinessModel.findOneAndUpdate(
+      { _id: business._id, isDeleted: false },
+      { $inc: { invoiceNextSeq: 1 } },
+      { new: false, ...opts }
+    );
+    if (!seqBusiness) {
+      throw new NotFoundError("Business not found");
+    }
+
+    const seq = seqBusiness.invoiceNextSeq;
+    const invoiceNumber = `${seqBusiness.invoicePrefix}-${String(seq).padStart(5, "0")}`;
 
     const [sale] = await SaleModel.create(
       [

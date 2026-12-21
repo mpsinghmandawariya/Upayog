@@ -32,6 +32,24 @@ export async function connectDatabase(uri = env.MONGODB_URI): Promise<typeof mon
     serverSelectionTimeoutMS: 5000
   });
 
+  if (conn.connection.db) {
+    try {
+      const indexes = await conn.connection.db.collection("payments").indexes();
+      const legacySparseIdempotency = indexes.find(
+        (idx) => idx.name === "businessId_1_idempotencyKey_1" && idx.sparse === true
+      );
+      if (legacySparseIdempotency) {
+        await conn.connection.db.collection("payments").dropIndex("businessId_1_idempotencyKey_1");
+        if (mongoose.models.Payment) {
+          await mongoose.models.Payment.syncIndexes();
+        }
+        logger.info("Reconciled legacy sparse payment idempotency index to partial filter index");
+      }
+    } catch {
+      // Fresh databases may not have a payments collection created yet.
+    }
+  }
+
   logger.info("Connected to MongoDB", {
     database: conn.connection.name,
     host: conn.connection.host

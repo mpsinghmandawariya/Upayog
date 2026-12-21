@@ -4,6 +4,7 @@ import request from "supertest";
 import { createApp } from "../../app";
 import { env } from "../../config/env";
 import { connectDatabase, disconnectDatabase } from "../../database/connection";
+import { PaymentModel } from "../payments/payment.model";
 
 describe("Inventory, Sales Billing, Purchases, Payments, Accounting & GST", () => {
   const app = createApp();
@@ -13,6 +14,7 @@ describe("Inventory, Sales Billing, Purchases, Payments, Accounting & GST", () =
     if (mongoose.connection.db) {
       await mongoose.connection.db.dropDatabase();
     }
+    await mongoose.syncIndexes();
   });
 
   afterAll(async () => {
@@ -163,6 +165,7 @@ describe("Inventory, Sales Billing, Purchases, Payments, Accounting & GST", () =
       });
     expect(saleRes.status).toBe(201);
     const sale = saleRes.body.data.sale;
+    expect(sale.invoiceNumber).toBe("INV-00001");
     expect(sale.isInterState).toBe(true);
     expect(sale.taxablePaise).toBe(36000);
     expect(sale.igstPaise).toBe(1800);
@@ -200,6 +203,35 @@ describe("Inventory, Sales Billing, Purchases, Payments, Accounting & GST", () =
       });
     expect(orderRes.status).toBe(201);
     const gatewayOrderId = orderRes.body.data.gatewayOrderId as string;
+
+    const replayOrderRes = await request(app)
+      .post("/api/v1/payments/gateway/order")
+      .set("Authorization", `Bearer ${token}`)
+      .set("X-Business-Id", businessId)
+      .set("Idempotency-Key", "idem-order-1")
+      .send({
+        amountPaise: 17800,
+        referenceType: "SALE",
+        referenceId: sale._id,
+        partyType: "CUSTOMER",
+        partyId: customerId
+      });
+    expect(replayOrderRes.status).toBe(201);
+    expect(replayOrderRes.body.data.gatewayOrderId).toBe(gatewayOrderId);
+
+    // Direct duplicate insert with same non-empty idempotencyKey must be rejected by partial unique index
+    await expect(
+      PaymentModel.create({
+        businessId,
+        receiptNumber: `RCP-DUP-${Date.now()}`,
+        direction: "INBOUND",
+        referenceType: "SALE",
+        amountPaise: 1000,
+        paymentMode: "ONLINE_GATEWAY",
+        idempotencyKey: "idem-order-1",
+        receivedByUserId: reg.body.data.user.id
+      })
+    ).rejects.toMatchObject({ code: 11000 });
 
     const webhookBody = {
       provider: "DEV_GATEWAY_ADAPTER",
@@ -251,5 +283,21 @@ describe("Inventory, Sales Billing, Purchases, Payments, Accounting & GST", () =
       .set("X-Business-Id", businessId);
     expect(gstRes.status).toBe(200);
     expect(gstRes.body.data.outputTax.igstPaise).toBe(1800);
+
+    // 10. Additional sale/payment without Idempotency-Key in same business succeeds with synced partial unique index
+    const secondSaleRes = await request(app)
+      .post("/api/v1/sales")
+      .set("Authorization", `Bearer ${token}`)
+      .set("X-Business-Id", businessId)
+      .send({
+        branchId: branch1Id,
+        customerId,
+        priceTier: "WHOLESALE",
+        items: [{ productId, quantityMilli: 1000 }],
+        paymentMode: "CASH",
+        paidPaise: 9450
+      });
+    expect(secondSaleRes.status).toBe(201);
+    expect(secondSaleRes.body.data.sale.invoiceNumber).toBe("INV-00002");
   });
 });

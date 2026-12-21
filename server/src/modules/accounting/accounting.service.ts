@@ -95,7 +95,7 @@ export async function postBalancedJournalEntry(input: {
   const accountMap = await ensureBusinessAccounts(input.businessId, input.session);
   const entryDate = input.entryDate ?? new Date();
   const entryNumber = `JE-${Date.now().toString(36).toUpperCase()}-${crypto
-    .randomBytes(2)
+    .randomBytes(5)
     .toString("hex")
     .toUpperCase()}`;
 

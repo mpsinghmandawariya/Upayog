@@ -174,7 +174,7 @@ purchasesRouter.post(
       const duePaise = grandTotalPaise - body.paidPaise;
       const status = duePaise === 0 ? "PAID" : body.paidPaise > 0 ? "PARTIAL" : "RECORDED";
       const purchaseNumber = `PUR-${Date.now().toString(36).toUpperCase()}-${crypto
-        .randomBytes(2)
+        .randomBytes(5)
         .toString("hex")
         .toUpperCase()}`;
 
