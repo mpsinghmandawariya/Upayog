@@ -4,6 +4,20 @@ import { logger } from "../config/logger";
 
 export type DatabaseTopology = "replicaSet" | "standalone" | "unknown";
 
+export interface DatabasePoolStatus {
+  maxPoolSize: number;
+  minPoolSize: number;
+  maxIdleTimeMS: number;
+  waitQueueTimeoutMS: number;
+  socketTimeoutMS: number;
+  totalCreated: number;
+  totalClosed: number;
+  activeCheckedOut: number;
+  availableEstimated: number;
+  waitQueueLength: number;
+  lastPoolEventAt: string | null;
+}
+
 export interface DatabaseStatus {
   state: "disconnected" | "connected" | "connecting" | "disconnecting";
   readyState: number;
@@ -12,6 +26,78 @@ export interface DatabaseStatus {
   topology: DatabaseTopology;
   replicaSetName: string | null;
   transactionsSupported: boolean;
+  pool: DatabasePoolStatus;
+}
+
+const observedPoolClients = new WeakSet<object>();
+const poolTelemetry = {
+  totalCreated: 0,
+  totalClosed: 0,
+  activeCheckedOut: 0,
+  waitQueueLength: 0,
+  lastPoolEventAt: null as string | null
+};
+
+function attachPoolTelemetryListeners() {
+  try {
+    const client = mongoose.connection.getClient() as unknown as {
+      on?: (event: string, listener: () => void) => void;
+    };
+    if (!client || typeof client.on !== "function" || observedPoolClients.has(client)) {
+      return;
+    }
+    observedPoolClients.add(client);
+    const touch = () => {
+      poolTelemetry.lastPoolEventAt = new Date().toISOString();
+    };
+    client.on("connectionCreated", () => {
+      poolTelemetry.totalCreated += 1;
+      touch();
+    });
+    client.on("connectionClosed", () => {
+      poolTelemetry.totalClosed += 1;
+      touch();
+    });
+    client.on("connectionCheckedOut", () => {
+      poolTelemetry.activeCheckedOut += 1;
+      touch();
+    });
+    client.on("connectionCheckedIn", () => {
+      poolTelemetry.activeCheckedOut = Math.max(0, poolTelemetry.activeCheckedOut - 1);
+      touch();
+    });
+    client.on("connectionCheckOutStarted", () => {
+      poolTelemetry.waitQueueLength += 1;
+      touch();
+    });
+    client.on("connectionCheckOutSucceeded", () => {
+      poolTelemetry.waitQueueLength = Math.max(0, poolTelemetry.waitQueueLength - 1);
+      touch();
+    });
+    client.on("connectionCheckOutFailed", () => {
+      poolTelemetry.waitQueueLength = Math.max(0, poolTelemetry.waitQueueLength - 1);
+      touch();
+    });
+  } catch {
+    // Client is only available once Mongoose initiates a connection.
+  }
+}
+
+export function getPoolStatus(): DatabasePoolStatus {
+  const openConnections = Math.max(0, poolTelemetry.totalCreated - poolTelemetry.totalClosed);
+  return {
+    maxPoolSize: env.MONGODB_MAX_POOL_SIZE,
+    minPoolSize: env.MONGODB_MIN_POOL_SIZE,
+    maxIdleTimeMS: env.MONGODB_MAX_IDLE_TIME_MS,
+    waitQueueTimeoutMS: env.MONGODB_WAIT_QUEUE_TIMEOUT_MS,
+    socketTimeoutMS: env.MONGODB_SOCKET_TIMEOUT_MS,
+    totalCreated: poolTelemetry.totalCreated,
+    totalClosed: poolTelemetry.totalClosed,
+    activeCheckedOut: poolTelemetry.activeCheckedOut,
+    availableEstimated: Math.max(0, openConnections - poolTelemetry.activeCheckedOut),
+    waitQueueLength: poolTelemetry.waitQueueLength,
+    lastPoolEventAt: poolTelemetry.lastPoolEventAt
+  };
 }
 
 const STATE_LABELS: Record<number, DatabaseStatus["state"]> = {
@@ -26,11 +112,21 @@ export async function connectDatabase(uri = env.MONGODB_URI): Promise<typeof mon
     return mongoose;
   }
 
+  // strictQuery strips unknown filter paths; HTTP-layer inputSecurityMiddleware blocks all $-operators from clients
+  // so trusted server queries ($in, $ne, $lte, $gte) execute cleanly without Mongoose sanitizeFilter false positives.
   mongoose.set("strictQuery", true);
 
+  const effectiveMinPoolSize = Math.min(env.MONGODB_MIN_POOL_SIZE, env.MONGODB_MAX_POOL_SIZE);
   const conn = await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 5000
+    maxPoolSize: env.MONGODB_MAX_POOL_SIZE,
+    minPoolSize: effectiveMinPoolSize,
+    maxIdleTimeMS: env.MONGODB_MAX_IDLE_TIME_MS,
+    waitQueueTimeoutMS: env.MONGODB_WAIT_QUEUE_TIMEOUT_MS,
+    socketTimeoutMS: env.MONGODB_SOCKET_TIMEOUT_MS,
+    connectTimeoutMS: env.MONGODB_CONNECT_TIMEOUT_MS,
+    serverSelectionTimeoutMS: env.MONGODB_SERVER_SELECTION_TIMEOUT_MS
   });
+  attachPoolTelemetryListeners();
 
   if (conn.connection.db) {
     try {
@@ -52,7 +148,9 @@ export async function connectDatabase(uri = env.MONGODB_URI): Promise<typeof mon
 
   logger.info("Connected to MongoDB", {
     database: conn.connection.name,
-    host: conn.connection.host
+    host: conn.connection.host,
+    maxPoolSize: env.MONGODB_MAX_POOL_SIZE,
+    minPoolSize: effectiveMinPoolSize
   });
 
   return conn;
@@ -62,6 +160,10 @@ export async function disconnectDatabase(): Promise<void> {
   if (mongoose.connection.readyState === 0) {
     return;
   }
+  poolTelemetry.totalCreated = 0;
+  poolTelemetry.totalClosed = 0;
+  poolTelemetry.activeCheckedOut = 0;
+  poolTelemetry.waitQueueLength = 0;
   await mongoose.disconnect();
   logger.info("Disconnected from MongoDB");
 }
@@ -94,8 +196,37 @@ export async function getDatabaseStatus(): Promise<DatabaseStatus> {
     host: conn.readyState === 1 ? conn.host : null,
     topology,
     replicaSetName,
-    transactionsSupported: topology === "replicaSet"
+    transactionsSupported: topology === "replicaSet",
+    pool: getPoolStatus()
   };
+}
+
+export async function getIndexHealthSummary(): Promise<{
+  modelsRegistered: number;
+  collectionsWithIndexes: number;
+  totalIndexes: number;
+}> {
+  const modelsRegistered = Object.keys(mongoose.models).length;
+  const conn = mongoose.connection;
+  if (conn.readyState !== 1 || !conn.db) {
+    return { modelsRegistered, collectionsWithIndexes: 0, totalIndexes: 0 };
+  }
+
+  const collections = await conn.db.listCollections().toArray();
+  let totalIndexes = 0;
+  let collectionsWithIndexes = 0;
+  for (const coll of collections) {
+    try {
+      const idxs = await conn.db.collection(coll.name).indexes();
+      if (idxs.length > 0) {
+        collectionsWithIndexes += 1;
+        totalIndexes += idxs.length;
+      }
+    } catch {
+      // Ignore transient collections during teardown.
+    }
+  }
+  return { modelsRegistered, collectionsWithIndexes, totalIndexes };
 }
 
 export async function pingDatabase(): Promise<{

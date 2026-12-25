@@ -9,6 +9,7 @@ import { sendSuccess } from "../../utils/apiResponse";
 import { NotFoundError } from "../../utils/appError";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { buildPaginationMeta, paginationQuerySchema } from "../../utils/pagination";
+import { buildSafeSearchRegex } from "../../utils/regex";
 import { generateSaleInvoicePdfBuffer } from "./invoicePdf.service";
 import { SaleModel } from "./sale.model";
 import {
@@ -83,10 +84,11 @@ salesRouter.get(
 
     const filter: Record<string, unknown> = { businessId: req.tenant!.businessId };
     if (search) {
+      const pattern = buildSafeSearchRegex(search);
       filter.$or = [
-        { invoiceNumber: { $regex: search, $options: "i" } },
-        { "customerSnapshot.name": { $regex: search, $options: "i" } },
-        { "customerSnapshot.mobile": { $regex: search, $options: "i" } }
+        { invoiceNumber: pattern },
+        { "customerSnapshot.name": pattern },
+        { "customerSnapshot.mobile": pattern }
       ];
     }
 

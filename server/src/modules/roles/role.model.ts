@@ -24,5 +24,6 @@ const roleSchema = new Schema<IRole>(
 );
 
 roleSchema.index({ businessId: 1, code: 1 }, { unique: true });
+roleSchema.index({ businessId: 1, isSystem: 1 });
 
 export const RoleModel = mongoose.model<IRole>("Role", roleSchema);

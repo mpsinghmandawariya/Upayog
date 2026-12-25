@@ -74,6 +74,7 @@ const goldLoanSchema = new Schema<IGoldLoan>(
 
 goldLoanSchema.index({ businessId: 1, loanNumber: 1 }, { unique: true });
 goldLoanSchema.index({ businessId: 1, status: 1, dueDate: 1 });
+goldLoanSchema.index({ businessId: 1, createdAt: -1 });
 
 export interface IPledgedItem extends Document {
   businessId: Types.ObjectId;
@@ -140,6 +141,8 @@ const loanPaymentSchema = new Schema<ILoanPayment>(
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );
+
+loanPaymentSchema.index({ businessId: 1, goldLoanId: 1, paymentDate: -1 });
 
 export const GoldLoanModel = mongoose.model<IGoldLoan>("GoldLoan", goldLoanSchema);
 export const PledgedItemModel = mongoose.model<IPledgedItem>("PledgedItem", pledgedItemSchema);

@@ -16,6 +16,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useLanguage } from "@/hooks/useLanguage";
 import { extractApiError } from "@/services/apiClient";
 import { industryService } from "@/services/industryService";
+import { resolveAssetUrl } from "@/utils/cdn";
 import { formatDate, formatMgToGrams, formatPaiseToInr, parseRupeesToPaise } from "@/utils/formatters";
 
 export function JewelleryPage() {
@@ -220,7 +221,7 @@ export function JewelleryPage() {
                       <div className="flex items-center gap-3">
                         {item.photos?.[0] ? (
                           <img
-                            src={item.photos[0]}
+                            src={resolveAssetUrl(item.photos[0])}
                             alt={item.name}
                             className="h-14 w-14 shrink-0 rounded-2xl border object-cover"
                           />

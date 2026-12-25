@@ -5,13 +5,14 @@ import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
 import { useLanguage } from "@/hooks/useLanguage";
-import { extractApiError } from "@/services/apiClient";
+import { applyServerErrorsToForm, type FormErrorState } from "@/utils/formErrors";
 
 const loginFormSchema = z.object({
   identifier: z.string().trim().min(3, "Enter phone number or email"),
@@ -22,6 +23,7 @@ type LoginValues = z.infer<typeof loginFormSchema>;
 
 export function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<FormErrorState | null>(null);
   const { login } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -29,17 +31,21 @@ export function LoginPage() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors }
   } = useForm<LoginValues>({ resolver: zodResolver(loginFormSchema) });
 
   const onSubmit = async (values: LoginValues) => {
+    setFormError(null);
     setSubmitting(true);
     try {
       await login(values.identifier, values.password);
       toast.success(t("Welcome back!", "वापसी पर स्वागत है!"));
       navigate("/app");
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = applyServerErrorsToForm(err, setError, ["identifier", "password"]);
+      setFormError(parsed);
+      toast.error(parsed.summary);
     } finally {
       setSubmitting(false);
     }
@@ -63,20 +69,25 @@ export function LoginPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+            <FormErrorBanner
+              error={formError}
+              titleEn="Could not sign in"
+              titleHi="लॉगिन नहीं हो सका"
+            />
+
             <div className="space-y-1.5">
               <Label htmlFor="identifier" className="text-sm font-semibold">
                 {t("Mobile Number or Email", "मोबाइल नंबर या ईमेल")}
               </Label>
               <Input
                 id="identifier"
-                className="h-12 rounded-xl text-base"
+                aria-invalid={Boolean(errors.identifier)}
+                className={`h-12 rounded-xl text-base ${errors.identifier ? "border-destructive ring-destructive/20" : ""}`}
                 placeholder="9876543210 or rajesh@shop.in"
                 {...register("identifier")}
               />
-              {errors.identifier ? (
-                <p className="text-xs text-destructive">{errors.identifier.message}</p>
-              ) : null}
+              <FieldError message={errors.identifier?.message} />
             </div>
 
             <div className="space-y-1.5">
@@ -91,13 +102,12 @@ export function LoginPage() {
               <Input
                 id="password"
                 type="password"
-                className="h-12 rounded-xl text-base"
+                aria-invalid={Boolean(errors.password)}
+                className={`h-12 rounded-xl text-base ${errors.password ? "border-destructive ring-destructive/20" : ""}`}
                 placeholder="••••••••"
                 {...register("password")}
               />
-              {errors.password ? (
-                <p className="text-xs text-destructive">{errors.password.message}</p>
-              ) : null}
+              <FieldError message={errors.password?.message} />
             </div>
 
             <Button type="submit" className="h-12 w-full rounded-2xl text-base font-semibold" disabled={submitting}>

@@ -107,5 +107,7 @@ const purchaseSchema = new Schema<IPurchase>(
 
 purchaseSchema.index({ businessId: 1, purchaseNumber: 1 }, { unique: true });
 purchaseSchema.index({ businessId: 1, purchaseDate: -1 });
+purchaseSchema.index({ businessId: 1, supplierId: 1, purchaseDate: -1 });
+purchaseSchema.index({ businessId: 1, status: 1, purchaseDate: -1 });
 
 export const PurchaseModel = mongoose.model<IPurchase>("Purchase", purchaseSchema);

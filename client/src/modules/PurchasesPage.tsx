@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable } from "@/components/common/DataTable";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import {
   type PurchaseRecord
 } from "@/services/commerceService";
 import { formatDateTime, formatPaiseToInr, parseRupeesToPaise } from "@/utils/formatters";
+import { parseFormErrorState, type FormErrorState } from "@/utils/formErrors";
 
 export function PurchasesPage() {
   const { activeBusinessId } = useAuth();
@@ -25,6 +27,7 @@ export function PurchasesPage() {
   const [suppliers, setSuppliers] = useState<PartyRecord[]>([]);
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [open, setOpen] = useState(false);
+  const [formError, setFormError] = useState<FormErrorState | null>(null);
 
   const [form, setForm] = useState({
     supplierId: "",
@@ -57,6 +60,19 @@ export function PurchasesPage() {
 
   const handleRecordPurchase = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (!form.supplierId) errs.supplierId = "Select a supplier";
+    if (!form.productId) errs.productId = "Select a product";
+    if (!form.quantity || Number(form.quantity) <= 0) errs.quantity = "Enter quantity > 0";
+    if (Object.keys(errs).length > 0) {
+      setFormError({
+        summary: Object.values(errs).join(" • "),
+        details: Object.entries(errs).map(([field, message]) => ({ field, message })),
+        fieldErrors: errs
+      });
+      return;
+    }
+    setFormError(null);
     try {
       await commerceService.createPurchase({
         supplierId: form.supplierId,
@@ -74,7 +90,9 @@ export function PurchasesPage() {
       toast.success("Purchase bill recorded and stock updated");
       void loadData();
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setFormError(parsed);
+      toast.error(parsed.summary);
     }
   };
 
@@ -135,7 +153,8 @@ export function PurchasesPage() {
           <DialogHeader>
             <DialogTitle>Record Supplier Purchase</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleRecordPurchase} className="space-y-3">
+          <form onSubmit={handleRecordPurchase} noValidate className="space-y-3">
+            <FormErrorBanner error={formError} titleEn="Could not record purchase" />
             <div className="space-y-1">
               <Label>Supplier *</Label>
               <Select value={form.supplierId} onValueChange={(v) => setForm({ ...form, supplierId: v })}>
@@ -146,6 +165,7 @@ export function PurchasesPage() {
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={formError?.fieldErrors.supplierId} />
             </div>
             <div className="space-y-1">
               <Label>Product *</Label>
@@ -157,18 +177,20 @@ export function PurchasesPage() {
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={formError?.fieldErrors.productId} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>Quantity</Label>
-                <Input value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} required />
+                <Input value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+                <FieldError message={formError?.fieldErrors.quantity} />
               </div>
               <div className="space-y-1">
                 <Label>Paid Now (INR)</Label>
                 <Input value={form.paidAmount} onChange={(e) => setForm({ ...form, paidAmount: e.target.value })} />
               </div>
             </div>
-            <Button type="submit" className="w-full" disabled={!form.supplierId || !form.productId}>
+            <Button type="submit" className="w-full">
               Save Purchase &amp; Update Stock
             </Button>
           </form>

@@ -24,5 +24,6 @@ const categorySchema = new Schema<ICategory>(
 );
 
 categorySchema.index({ businessId: 1, name: 1 }, { unique: true });
+categorySchema.index({ businessId: 1, isDeleted: 1, name: 1 });
 
 export const CategoryModel = mongoose.model<ICategory>("Category", categorySchema);

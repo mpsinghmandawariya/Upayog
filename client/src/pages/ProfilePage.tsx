@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { KeyRound, Laptop, ShieldCheck, Trash2, User } from "lucide-react";
 import { toast } from "sonner";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { extractApiError } from "@/services/apiClient";
 import { authService, type SessionRecord } from "@/services/authService";
 import { formatDateTime } from "@/utils/formatters";
+import { parseFormErrorState, type FormErrorState } from "@/utils/formErrors";
 
 export function ProfilePage() {
   const { user, setUser } = useAuth();
@@ -22,6 +24,8 @@ export function ProfilePage() {
     confirmPassword: ""
   });
   const [busy, setBusy] = useState(false);
+  const [profileError, setProfileError] = useState<FormErrorState | null>(null);
+  const [passwordError, setPasswordError] = useState<FormErrorState | null>(null);
 
   const loadSessions = () => {
     authService.listSessions().then(setSessions).catch(() => {});
@@ -33,13 +37,24 @@ export function ProfilePage() {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (fullName.trim().length < 2) {
+      setProfileError({
+        summary: "Full name must be at least 2 characters.",
+        details: [{ field: "fullName", message: "Enter your full name (minimum 2 characters)" }],
+        fieldErrors: { fullName: "Enter your full name (minimum 2 characters)" }
+      });
+      return;
+    }
+    setProfileError(null);
     setBusy(true);
     try {
       const updated = await authService.updateProfile({ fullName });
       setUser(updated);
       toast.success("Profile updated");
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setProfileError(parsed);
+      toast.error(parsed.summary);
     } finally {
       setBusy(false);
     }
@@ -47,6 +62,24 @@ export function ProfilePage() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (!passwords.currentPassword) errs.currentPassword = "Enter your current password";
+    if (passwords.newPassword.length < 8) {
+      errs.newPassword = "New password must be at least 8 characters";
+    }
+    if (passwords.newPassword !== passwords.confirmPassword) {
+      errs.confirmPassword = "Confirm password does not match";
+    }
+    if (Object.keys(errs).length > 0) {
+      setPasswordError({
+        summary: Object.values(errs).join(" • "),
+        details: Object.entries(errs).map(([field, message]) => ({ field, message })),
+        fieldErrors: errs
+      });
+      return;
+    }
+
+    setPasswordError(null);
     setBusy(true);
     try {
       await authService.changePassword(passwords);
@@ -54,7 +87,9 @@ export function ProfilePage() {
       toast.success("Password updated");
       loadSessions();
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setPasswordError(parsed);
+      toast.error(parsed.summary);
     } finally {
       setBusy(false);
     }
@@ -86,10 +121,16 @@ export function ProfilePage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <form onSubmit={handleSaveProfile} className="space-y-3">
+            <form onSubmit={handleSaveProfile} noValidate className="space-y-3">
+              <FormErrorBanner error={profileError} titleEn="Could not update profile" />
               <div className="space-y-1.5">
                 <Label>Full Name</Label>
-                <Input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+                <Input
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  aria-invalid={Boolean(profileError?.fieldErrors.fullName)}
+                />
+                <FieldError message={profileError?.fieldErrors.fullName} />
               </div>
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div>
@@ -123,15 +164,17 @@ export function ProfilePage() {
             <CardDescription>Changing password revokes existing sessions across devices.</CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleChangePassword} className="space-y-3">
+            <form onSubmit={handleChangePassword} noValidate className="space-y-3">
+              <FormErrorBanner error={passwordError} titleEn="Could not update password" />
               <div className="space-y-1">
                 <Label>Current Password</Label>
                 <Input
                   type="password"
                   value={passwords.currentPassword}
                   onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })}
-                  required
+                  aria-invalid={Boolean(passwordError?.fieldErrors.currentPassword)}
                 />
+                <FieldError message={passwordError?.fieldErrors.currentPassword} />
               </div>
               <div className="space-y-1">
                 <Label>New Password</Label>
@@ -139,8 +182,9 @@ export function ProfilePage() {
                   type="password"
                   value={passwords.newPassword}
                   onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })}
-                  required
+                  aria-invalid={Boolean(passwordError?.fieldErrors.newPassword)}
                 />
+                <FieldError message={passwordError?.fieldErrors.newPassword} />
               </div>
               <div className="space-y-1">
                 <Label>Confirm New Password</Label>
@@ -148,8 +192,9 @@ export function ProfilePage() {
                   type="password"
                   value={passwords.confirmPassword}
                   onChange={(e) => setPasswords({ ...passwords, confirmPassword: e.target.value })}
-                  required
+                  aria-invalid={Boolean(passwordError?.fieldErrors.confirmPassword)}
                 />
+                <FieldError message={passwordError?.fieldErrors.confirmPassword} />
               </div>
               <Button type="submit" disabled={busy}>
                 Update Password

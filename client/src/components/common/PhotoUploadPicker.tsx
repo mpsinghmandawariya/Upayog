@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { useLanguage } from "@/hooks/useLanguage";
 import { extractApiError } from "@/services/apiClient";
 import { workspaceService } from "@/services/workspaceService";
+import { resolveAssetUrl } from "@/utils/cdn";
 
 interface PhotoUploadPickerProps {
   value: string[];
@@ -218,7 +219,7 @@ export function PhotoUploadPicker({
             key={`${url}-${idx}`}
             className="relative h-16 w-16 overflow-hidden rounded-2xl border bg-muted shadow-sm"
           >
-            <img src={url} alt="Uploaded item" className="h-full w-full object-cover" />
+            <img src={resolveAssetUrl(url)} alt="Uploaded item" className="h-full w-full object-cover" />
             <button
               type="button"
               onClick={() => removeAt(idx)}

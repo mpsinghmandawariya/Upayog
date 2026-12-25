@@ -2,13 +2,14 @@ import { useState } from "react";
 import { LockKeyhole } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { extractApiError } from "@/services/apiClient";
 import { authService } from "@/services/authService";
+import { parseFormErrorState, type FormErrorState } from "@/utils/formErrors";
 
 export function ResetPasswordPage() {
   const location = useLocation();
@@ -20,16 +21,35 @@ export function ResetPasswordPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<FormErrorState | null>(null);
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
+    const clientErrors: Record<string, string> = {};
+    if (identifier.trim().length < 3) clientErrors.identifier = "Enter registered email or mobile";
+    if (!/^\d{6}$/.test(otp.trim())) clientErrors.otp = "Enter the 6-digit recovery code";
+    if (newPassword.length < 8) clientErrors.newPassword = "Password must be at least 8 characters";
+    if (newPassword !== confirmPassword) clientErrors.confirmPassword = "Passwords do not match";
+
+    if (Object.keys(clientErrors).length > 0) {
+      setFormError({
+        summary: Object.values(clientErrors).join(" • "),
+        details: Object.entries(clientErrors).map(([field, message]) => ({ field, message })),
+        fieldErrors: clientErrors
+      });
+      return;
+    }
+
+    setFormError(null);
     setBusy(true);
     try {
       await authService.resetPassword({ identifier, otp, newPassword, confirmPassword });
       toast.success("Password reset successfully! Please sign in.");
       navigate("/login");
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setFormError(parsed);
+      toast.error(parsed.summary);
     } finally {
       setBusy(false);
     }
@@ -53,18 +73,22 @@ export function ResetPasswordPage() {
             </Alert>
           ) : null}
 
-          <form onSubmit={handleReset} className="space-y-3">
+          <form onSubmit={handleReset} noValidate className="space-y-3">
+            <FormErrorBanner error={formError} titleEn="Password reset failed" />
             <div className="space-y-1">
               <Label>Email or Mobile</Label>
-              <Input value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
+              <Input value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
+              <FieldError message={formError?.fieldErrors.identifier} />
             </div>
             <div className="space-y-1">
               <Label>6-Digit Code</Label>
-              <Input value={otp} onChange={(e) => setOtp(e.target.value)} maxLength={6} required />
+              <Input value={otp} onChange={(e) => setOtp(e.target.value)} maxLength={6} />
+              <FieldError message={formError?.fieldErrors.otp} />
             </div>
             <div className="space-y-1">
               <Label>New Password</Label>
-              <Input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+              <Input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+              <FieldError message={formError?.fieldErrors.newPassword} />
             </div>
             <div className="space-y-1">
               <Label>Confirm Password</Label>
@@ -72,8 +96,8 @@ export function ResetPasswordPage() {
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                required
               />
+              <FieldError message={formError?.fieldErrors.confirmPassword} />
             </div>
             <Button type="submit" className="w-full" disabled={busy}>
               {busy ? "Resetting..." : "Reset Password"}

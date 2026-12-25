@@ -133,6 +133,8 @@ productSchema.index({ businessId: 1, sku: 1 }, { unique: true });
 productSchema.index({ businessId: 1, productCode: 1 }, { unique: true });
 productSchema.index({ businessId: 1, barcode: 1 }, { sparse: true });
 productSchema.index({ businessId: 1, isDeleted: 1, createdAt: -1 });
+productSchema.index({ businessId: 1, isDeleted: 1, categoryId: 1 });
+productSchema.index({ businessId: 1, isDeleted: 1, name: 1 });
 productSchema.index({ businessId: 1, "attributes.expiryDate": 1 });
 
 export const ProductModel = mongoose.model<IProduct>("Product", productSchema);

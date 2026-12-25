@@ -49,7 +49,9 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useDatabaseHealthQuery,
+  useLivenessHealthQuery,
   usePlatformMetadataQuery,
+  useReadinessHealthQuery,
   useServiceHealthQuery
 } from "@/hooks/useSystemQueries";
 import {
@@ -65,6 +67,8 @@ export function SystemStatusPage() {
   const [inspectedCategory, setInspectedCategory] = useState<BusinessCategory | null>(null);
 
   const healthQuery = useServiceHealthQuery();
+  const liveQuery = useLivenessHealthQuery();
+  const readyQuery = useReadinessHealthQuery();
   const dbQuery = useDatabaseHealthQuery();
   const metaQuery = usePlatformMetadataQuery(serverFilterCategory);
   const allCategoriesQuery = usePlatformMetadataQuery("ALL");
@@ -101,14 +105,19 @@ export function SystemStatusPage() {
   }, [metaQuery.data, searchTerm]);
 
   const handleRunDiagnostics = async () => {
-    const [healthRes, dbRes] = await Promise.all([healthQuery.refetch(), dbQuery.refetch()]);
-    if (healthRes.isError || dbRes.isError) {
-      const err = extractApiError(healthRes.error ?? dbRes.error);
+    const [healthRes, liveRes, readyRes, dbRes] = await Promise.all([
+      healthQuery.refetch(),
+      liveQuery.refetch(),
+      readyQuery.refetch(),
+      dbQuery.refetch()
+    ]);
+    if (healthRes.isError || liveRes.isError || readyRes.isError || dbRes.isError) {
+      const err = extractApiError(healthRes.error ?? readyRes.error ?? dbRes.error ?? liveRes.error);
       toast.error(`Diagnostics failed: ${err.message}`);
       return;
     }
     const latency = dbRes.data?.latencyMs ?? 0;
-    toast.success(`API & MongoDB verified (${latency} ms ping)`, {
+    toast.success(`API, Pool & Readiness verified (${latency} ms ping)`, {
       description: `Request ID: ${healthRes.data?.requestId ?? "n/a"}`
     });
   };
@@ -129,6 +138,8 @@ export function SystemStatusPage() {
 
   const dbData = dbQuery.data;
   const healthData = healthQuery.data?.data;
+  const liveData = liveQuery.data;
+  const readyData = readyQuery.data;
 
   return (
     <div className="space-y-6">
@@ -192,6 +203,16 @@ export function SystemStatusPage() {
                 <span className="font-mono">{healthData?.uptimeSeconds}s</span>
                 <span className="text-muted-foreground">Heap Used</span>
                 <span className="font-mono">{healthData?.memoryUsageMb.heapUsed} MB</span>
+                <span className="text-muted-foreground">Liveness Lag</span>
+                <span className="font-mono">{liveData ? `${liveData.eventLoopLagMs} ms` : "Checking..."}</span>
+                <span className="text-muted-foreground">Readiness Probe</span>
+                <span className="font-mono">
+                  {readyData?.ready ? "READY (DB + Storage)" : readyQuery.isLoading ? "Checking..." : "DEGRADED"}
+                </span>
+                <span className="text-muted-foreground">Edge CDN / Cache</span>
+                <span className="font-mono">
+                  {healthData?.cdn?.enabled ? healthData.cdn.baseUrl : "Origin Immutable Cache"}
+                </span>
               </div>
             )}
           </CardContent>
@@ -229,6 +250,18 @@ export function SystemStatusPage() {
                 <span className="font-mono">{dbData?.latencyMs} ms</span>
                 <span className="text-muted-foreground">Topology</span>
                 <span className="font-mono">{dbData?.status.topology}</span>
+                <span className="text-muted-foreground">Connection Pool</span>
+                <span className="font-mono">
+                  {dbData?.status.pool
+                    ? `min ${dbData.status.pool.minPoolSize} / max ${dbData.status.pool.maxPoolSize} (active ${dbData.status.pool.activeCheckedOut})`
+                    : "Configured"}
+                </span>
+                <span className="text-muted-foreground">Database Indexes</span>
+                <span className="font-mono">
+                  {dbData?.indexes
+                    ? `${dbData.indexes.totalIndexes} across ${dbData.indexes.collectionsWithIndexes} collections`
+                    : "Verified"}
+                </span>
                 <span className="text-muted-foreground">ACID Transactions</span>
                 <span>
                   {dbData?.status.transactionsSupported ? (

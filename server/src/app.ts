@@ -10,6 +10,7 @@ import { env } from "./config/env";
 import { logger } from "./config/logger";
 import { loadOpenApiSpec } from "./config/openapi";
 import { globalErrorHandler, notFoundHandler } from "./middleware/errorHandler";
+import { inputSecurityMiddleware } from "./middleware/inputSecurity";
 import { apiRateLimiter } from "./middleware/rateLimiter";
 import { requestIdMiddleware } from "./middleware/requestId";
 import { accountingRouter } from "./modules/accounting/accounting.routes";
@@ -55,7 +56,16 @@ export function createApp(): Express {
     })
   );
 
-  const allowedOrigins = env.CLIENT_ORIGIN.split(",").map((origin) => origin.trim());
+  const allowedOrigins = Array.from(
+    new Set(
+      [
+        ...env.CLIENT_ORIGIN.split(","),
+        ...(env.CDN_BASE_URL ? [env.CDN_BASE_URL] : [])
+      ]
+        .map((origin) => origin.trim())
+        .filter(Boolean)
+    )
+  );
   app.use(
     cors({
       origin: (origin, callback) => {
@@ -73,6 +83,7 @@ export function createApp(): Express {
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ extended: true, limit: "2mb" }));
   app.use(cookieParser());
+  app.use(inputSecurityMiddleware);
 
   if (env.NODE_ENV !== "test") {
     app.use(
@@ -88,6 +99,8 @@ export function createApp(): Express {
     return sendSuccess(res, 200, "Upayog Business Management Platform API", {
       apiPrefix: env.API_PREFIX,
       healthEndpoint: `${env.API_PREFIX}/health`,
+      livenessEndpoint: `${env.API_PREFIX}/health/live`,
+      readinessEndpoint: `${env.API_PREFIX}/health/ready`,
       databaseHealthEndpoint: `${env.API_PREFIX}/health/db`,
       docsEndpoint: `${env.API_PREFIX}/docs`
     });
@@ -128,7 +141,20 @@ export function createApp(): Express {
   app.use(`${env.API_PREFIX}/subscriptions`, subscriptionsRouter);
   app.use(`${env.API_PREFIX}/admin`, adminRouter);
   app.use(`${env.API_PREFIX}/attachments`, attachmentsRouter);
-  app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
+  app.use(
+    "/uploads",
+    express.static(path.resolve(process.cwd(), "uploads"), {
+      etag: true,
+      lastModified: true,
+      maxAge: "365d",
+      immutable: true,
+      setHeaders: (res) => {
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        res.setHeader("Vary", "Origin");
+      }
+    })
+  );
 
   app.use(notFoundHandler);
   app.use(globalErrorHandler);

@@ -4,6 +4,12 @@ import path from "path";
 import { env } from "../config/env";
 import { AdapterReadiness, MessagingAdapter, NotificationDispatchResult, StorageAdapter } from "./index";
 
+function formatPublicAssetUrl(safeKey: string): string {
+  const relativePath = `/uploads/${safeKey.replace(/^\/+/, "")}`;
+  const cdnBase = env.CDN_BASE_URL?.trim().replace(/\/+$/, "");
+  return cdnBase ? `${cdnBase}${relativePath}` : relativePath;
+}
+
 export class ConfigurableStorageAdapter implements StorageAdapter {
   getReadiness(): AdapterReadiness {
     const hasS3 = Boolean(env.AWS_S3_BUCKET && env.AWS_REGION);
@@ -28,12 +34,12 @@ export class ConfigurableStorageAdapter implements StorageAdapter {
     await fs.writeFile(fullPath, input.body);
     return {
       key: safeKey,
-      url: `/uploads/${safeKey}`
+      url: formatPublicAssetUrl(safeKey)
     };
   }
 
   async getSignedReadUrl(key: string): Promise<string> {
-    return `/uploads/${key}`;
+    return formatPublicAssetUrl(key);
   }
 }
 
@@ -102,6 +108,12 @@ export function getAllIntegrationStatuses() {
 
   return {
     storage: storage.getReadiness(),
+    cdn: {
+      provider: env.CDN_BASE_URL ? "CLOUDFRONT_OR_CUSTOM_CDN" : "ORIGIN_STATIC_CACHE",
+      configured: Boolean(env.CDN_BASE_URL),
+      baseUrl: env.CDN_BASE_URL || null,
+      cacheControl: "public, max-age=31536000, immutable"
+    },
     whatsapp: whatsapp.getReadiness(),
     email: email.getReadiness(),
     smsOtp: {

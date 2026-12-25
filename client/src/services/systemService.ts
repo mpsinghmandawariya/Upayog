@@ -2,8 +2,12 @@ import {
   createApiResponseSchema,
   dbDiagnosticsSchema,
   DbDiagnostics,
+  livenessHealthSchema,
+  LivenessHealth,
   platformMetadataSchema,
   PlatformMetadata,
+  readinessHealthSchema,
+  ReadinessHealth,
   serviceHealthSchema,
   ServiceHealth
 } from "@/schemas/system.schema";
@@ -25,6 +29,18 @@ export async function fetchServiceHealth(): Promise<HealthResponseWithEnvelope> 
     timestamp: parsed.timestamp,
     message: parsed.message
   };
+}
+
+export async function fetchLivenessHealth(): Promise<LivenessHealth> {
+  const response = await apiClient.get("/health/live");
+  const parsed = createApiResponseSchema(livenessHealthSchema).parse(response.data);
+  return parsed.data;
+}
+
+export async function fetchReadinessHealth(): Promise<ReadinessHealth> {
+  const response = await apiClient.get("/health/ready");
+  const parsed = createApiResponseSchema(readinessHealthSchema).parse(response.data);
+  return parsed.data;
 }
 
 export async function fetchDbDiagnostics(): Promise<DbDiagnostics> {

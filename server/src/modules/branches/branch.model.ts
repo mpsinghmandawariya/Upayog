@@ -38,5 +38,6 @@ const branchSchema = new Schema<IBranch>(
 );
 
 branchSchema.index({ businessId: 1, code: 1 }, { unique: true });
+branchSchema.index({ businessId: 1, isDeleted: 1, isPrimary: -1 });
 
 export const BranchModel = mongoose.model<IBranch>("Branch", branchSchema);

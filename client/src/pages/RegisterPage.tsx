@@ -5,13 +5,14 @@ import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
 import { useLanguage } from "@/hooks/useLanguage";
-import { extractApiError } from "@/services/apiClient";
+import { applyServerErrorsToForm, type FormErrorState } from "@/utils/formErrors";
 
 const registerFormSchema = z
   .object({
@@ -23,7 +24,7 @@ const registerFormSchema = z
       .min(8, "At least 8 characters")
       .regex(/[A-Za-z]/, "Include at least one letter")
       .regex(/[0-9]/, "Include at least one number"),
-    confirmPassword: z.string()
+    confirmPassword: z.string().min(1, "Confirm your password")
   })
   .refine((d) => d.password === d.confirmPassword, {
     message: "Passwords do not match",
@@ -34,6 +35,7 @@ type RegisterValues = z.infer<typeof registerFormSchema>;
 
 export function RegisterPage() {
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<FormErrorState | null>(null);
   const { register: registerAccount } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -41,10 +43,12 @@ export function RegisterPage() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors }
   } = useForm<RegisterValues>({ resolver: zodResolver(registerFormSchema) });
 
   const onSubmit = async (values: RegisterValues) => {
+    setFormError(null);
     setSubmitting(true);
     try {
       const res = await registerAccount(values);
@@ -60,7 +64,15 @@ export function RegisterPage() {
         }
       });
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = applyServerErrorsToForm(err, setError, [
+        "fullName",
+        "mobile",
+        "email",
+        "password",
+        "confirmPassword"
+      ]);
+      setFormError(parsed);
+      toast.error(parsed.summary);
     } finally {
       setSubmitting(false);
     }
@@ -84,18 +96,25 @@ export function RegisterPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+            <FormErrorBanner
+              error={formError}
+              titleEn="Registration incomplete"
+              titleHi="रजिस्ट्रेशन पूरा नहीं हो सका"
+            />
+
             <div className="space-y-1.5">
               <Label htmlFor="fullName" className="text-sm font-semibold">
                 {t("Your Name", "आपका पूरा नाम")}
               </Label>
               <Input
                 id="fullName"
-                className="h-12 rounded-xl text-base"
+                aria-invalid={Boolean(errors.fullName)}
+                className={`h-12 rounded-xl text-base ${errors.fullName ? "border-destructive" : ""}`}
                 placeholder="Rajesh Sharma"
                 {...register("fullName")}
               />
-              {errors.fullName ? <p className="text-xs text-destructive">{errors.fullName.message}</p> : null}
+              <FieldError message={errors.fullName?.message} />
             </div>
 
             <div className="space-y-1.5">
@@ -104,11 +123,12 @@ export function RegisterPage() {
               </Label>
               <Input
                 id="mobile"
-                className="h-12 rounded-xl text-base"
+                aria-invalid={Boolean(errors.mobile)}
+                className={`h-12 rounded-xl text-base ${errors.mobile ? "border-destructive" : ""}`}
                 placeholder="9876543210"
                 {...register("mobile")}
               />
-              {errors.mobile ? <p className="text-xs text-destructive">{errors.mobile.message}</p> : null}
+              <FieldError message={errors.mobile?.message} />
             </div>
 
             <div className="space-y-1.5">
@@ -118,11 +138,12 @@ export function RegisterPage() {
               <Input
                 id="email"
                 type="email"
-                className="h-12 rounded-xl text-base"
+                aria-invalid={Boolean(errors.email)}
+                className={`h-12 rounded-xl text-base ${errors.email ? "border-destructive" : ""}`}
                 placeholder="rajesh@business.in"
                 {...register("email")}
               />
-              {errors.email ? <p className="text-xs text-destructive">{errors.email.message}</p> : null}
+              <FieldError message={errors.email?.message} />
             </div>
 
             <div className="space-y-1.5">
@@ -132,11 +153,12 @@ export function RegisterPage() {
               <Input
                 id="password"
                 type="password"
-                className="h-12 rounded-xl text-base"
+                aria-invalid={Boolean(errors.password)}
+                className={`h-12 rounded-xl text-base ${errors.password ? "border-destructive" : ""}`}
                 placeholder={t("Min 8 chars with letter & number", "कम से कम 8 अक्षर और नंबर")}
                 {...register("password")}
               />
-              {errors.password ? <p className="text-xs text-destructive">{errors.password.message}</p> : null}
+              <FieldError message={errors.password?.message} />
             </div>
 
             <div className="space-y-1.5">
@@ -146,13 +168,12 @@ export function RegisterPage() {
               <Input
                 id="confirmPassword"
                 type="password"
-                className="h-12 rounded-xl text-base"
+                aria-invalid={Boolean(errors.confirmPassword)}
+                className={`h-12 rounded-xl text-base ${errors.confirmPassword ? "border-destructive" : ""}`}
                 placeholder={t("Re-enter password", "पासवर्ड दोबारा लिखें")}
                 {...register("confirmPassword")}
               />
-              {errors.confirmPassword ? (
-                <p className="text-xs text-destructive">{errors.confirmPassword.message}</p>
-              ) : null}
+              <FieldError message={errors.confirmPassword?.message} />
             </div>
 
             <Button type="submit" className="h-12 w-full rounded-2xl text-base font-semibold" disabled={submitting}>

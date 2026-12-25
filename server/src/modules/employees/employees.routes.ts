@@ -11,6 +11,7 @@ import { sendSuccess } from "../../utils/apiResponse";
 import { BadRequestError, ConflictError, NotFoundError } from "../../utils/appError";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { buildPaginationMeta, paginationQuerySchema } from "../../utils/pagination";
+import { buildSafeSearchRegex } from "../../utils/regex";
 import { runInTransaction } from "../../utils/transaction";
 import { AuditLogModel } from "../audit/auditLog.model";
 import { recordAuditLog } from "../audit/audit.service";
@@ -79,11 +80,12 @@ employeesRouter.get(
       isDeleted: false
     };
     if (search) {
+      const pattern = buildSafeSearchRegex(search);
       filter.$or = [
-        { displayName: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
-        { mobile: { $regex: search, $options: "i" } },
-        { employeeCode: { $regex: search, $options: "i" } }
+        { displayName: pattern },
+        { email: pattern },
+        { mobile: pattern },
+        { employeeCode: pattern }
       ];
     }
 

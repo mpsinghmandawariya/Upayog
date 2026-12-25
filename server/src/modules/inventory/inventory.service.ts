@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { ClientSession, Types } from "mongoose";
 import { BadRequestError, ConflictError, NotFoundError } from "../../utils/appError";
 import { buildPaginationMeta } from "../../utils/pagination";
+import { buildSafeSearchRegex } from "../../utils/regex";
 import { runInTransaction } from "../../utils/transaction";
 import { recordAuditLog } from "../audit/audit.service";
 import { BranchModel } from "../branches/branch.model";
@@ -179,11 +180,12 @@ export async function listProducts(
     filter.barcode = params.barcode;
   }
   if (params.search) {
+    const pattern = buildSafeSearchRegex(params.search);
     filter.$or = [
-      { name: { $regex: params.search, $options: "i" } },
-      { sku: { $regex: params.search, $options: "i" } },
-      { barcode: { $regex: params.search, $options: "i" } },
-      { productCode: { $regex: params.search, $options: "i" } }
+      { name: pattern },
+      { sku: pattern },
+      { barcode: pattern },
+      { productCode: pattern }
     ];
   }
 

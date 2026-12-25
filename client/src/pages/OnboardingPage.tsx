@@ -3,6 +3,7 @@ import { Building2, CheckCircle2, ChevronDown, ChevronUp, Coins, Gem, Home, Spar
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { BusinessCategoryIcon } from "@/components/common/BusinessCategoryIcon";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +16,7 @@ import { extractApiError } from "@/services/apiClient";
 import { workspaceService } from "@/services/workspaceService";
 import type { BusinessCategoryCode } from "@/types/domain";
 import { cn } from "@/utils/cn";
+import { parseFormErrorState, type FormErrorState } from "@/utils/formErrors";
 
 interface BusinessTypeDef {
   code: BusinessCategoryCode;
@@ -54,6 +56,7 @@ export function OnboardingPage() {
   const [enrollDoor, setEnrollDoor] = useState<EnrollDoor>("SHOP");
   const [selectedType, setSelectedType] = useState<BusinessCategoryCode>("TEXTILE");
   const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<FormErrorState | null>(null);
 
   const [bizForm, setBizForm] = useState({
     name: "",
@@ -137,6 +140,29 @@ export function OnboardingPage() {
 
   const handleCreateBusiness = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (bizForm.name.trim().length < 2) {
+      errs.name = t("Enter business or shop name (min 2 letters)", "दुकान या व्यापार का नाम लिखें");
+    }
+    if (bizForm.city.trim().length < 2) {
+      errs.city = t("Enter city or town name", "शहर या कस्बे का नाम लिखें");
+    }
+    if (!/^[0-9+\-\s]{10,15}$/.test(bizForm.mobile.trim())) {
+      errs.mobile = t("Enter a valid 10-digit mobile number", "सही 10 अंकों का मोबाइल नंबर लिखें");
+    }
+    if (bizForm.gstin.trim() && !/^[0-9A-Z]{15}$/i.test(bizForm.gstin.trim())) {
+      errs.gstin = t("GSTIN must be 15 characters (or leave empty)", "GSTIN 15 अक्षरों का होना चाहिए");
+    }
+    if (Object.keys(errs).length > 0) {
+      setFormError({
+        summary: Object.values(errs).join(" • "),
+        details: Object.entries(errs).map(([field, message]) => ({ field, message })),
+        fieldErrors: errs
+      });
+      return;
+    }
+
+    setFormError(null);
     setBusy(true);
     try {
       let orgId = selectedOrgId || organizations[0]?.id || "";
@@ -168,7 +194,12 @@ export function OnboardingPage() {
       );
       navigate("/app");
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setFormError(parsed);
+      if (parsed.fieldErrors.gstin || parsed.fieldErrors.pan || parsed.fieldErrors.email || parsed.fieldErrors.pincode) {
+        setShowAdvanced(true);
+      }
+      toast.error(parsed.summary);
     } finally {
       setBusy(false);
     }
@@ -343,7 +374,12 @@ export function OnboardingPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleCreateBusiness} className="space-y-5">
+          <form onSubmit={handleCreateBusiness} noValidate className="space-y-5">
+            <FormErrorBanner
+              error={formError}
+              titleEn="Please check your business details"
+              titleHi="कृपया व्यापार की जानकारी जांचें"
+            />
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
                 <Label className="text-sm font-semibold">
@@ -354,7 +390,8 @@ export function OnboardingPage() {
                       : t("Shop Name *", "दुकान का नाम *")}
                 </Label>
                 <Input
-                  className="h-12 rounded-xl text-base"
+                  aria-invalid={Boolean(formError?.fieldErrors.name)}
+                  className={`h-12 rounded-xl text-base ${formError?.fieldErrors.name ? "border-destructive" : ""}`}
                   value={bizForm.name}
                   onChange={(e) => setBizForm({ ...bizForm, name: e.target.value })}
                   placeholder={
@@ -366,28 +403,33 @@ export function OnboardingPage() {
                   }
                   required
                 />
+                <FieldError message={formError?.fieldErrors.name} />
               </div>
 
               <div className="space-y-1.5">
                 <Label className="text-sm font-semibold">{t("City / Town *", "शहर / कस्बा *")}</Label>
                 <Input
-                  className="h-12 rounded-xl text-base"
+                  aria-invalid={Boolean(formError?.fieldErrors.city)}
+                  className={`h-12 rounded-xl text-base ${formError?.fieldErrors.city ? "border-destructive" : ""}`}
                   value={bizForm.city}
                   onChange={(e) => setBizForm({ ...bizForm, city: e.target.value })}
                   placeholder={t("e.g., Surat, Jaipur, Indore", "उदा. सूरत, जयपुर, इंदौर")}
                   required
                 />
+                <FieldError message={formError?.fieldErrors.city} />
               </div>
 
               <div className="space-y-1.5">
                 <Label className="text-sm font-semibold">{t("Phone Number *", "मोबाइल नंबर *")}</Label>
                 <Input
-                  className="h-12 rounded-xl text-base"
+                  aria-invalid={Boolean(formError?.fieldErrors.mobile)}
+                  className={`h-12 rounded-xl text-base ${formError?.fieldErrors.mobile ? "border-destructive" : ""}`}
                   value={bizForm.mobile}
                   onChange={(e) => setBizForm({ ...bizForm, mobile: e.target.value })}
                   placeholder="9876543210"
                   required
                 />
+                <FieldError message={formError?.fieldErrors.mobile} />
               </div>
             </div>
 
@@ -472,7 +514,9 @@ export function OnboardingPage() {
                               setBizForm({ ...bizForm, gstin: e.target.value.toUpperCase() })
                             }
                             placeholder="24AAAAA0000A1Z5"
+                            aria-invalid={Boolean(formError?.fieldErrors.gstin)}
                           />
+                          <FieldError message={formError?.fieldErrors.gstin} />
                         </div>
 
                         <div className="space-y-1.5">

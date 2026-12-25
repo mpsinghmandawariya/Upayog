@@ -50,5 +50,6 @@ const customerSchema = new Schema<ICustomer>(
 customerSchema.index({ businessId: 1, customerCode: 1 }, { unique: true });
 customerSchema.index({ businessId: 1, mobile: 1 });
 customerSchema.index({ businessId: 1, isDeleted: 1, createdAt: -1 });
+customerSchema.index({ businessId: 1, isDeleted: 1, outstandingPaise: -1 });
 
 export const CustomerModel = mongoose.model<ICustomer>("Customer", customerSchema);

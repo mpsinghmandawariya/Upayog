@@ -13,6 +13,7 @@ import {
   Trash2
 } from "lucide-react";
 import { toast } from "sonner";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { OdooControlPanel } from "@/components/common/OdooControlPanel";
 import { PhotoUploadPicker } from "@/components/common/PhotoUploadPicker";
 import { Badge } from "@/components/ui/badge";
@@ -41,12 +42,14 @@ import { useAuth } from "@/hooks/useAuth";
 import { useLanguage } from "@/hooks/useLanguage";
 import { extractApiError } from "@/services/apiClient";
 import { commerceService, type ProductRecord } from "@/services/commerceService";
+import { resolveAssetUrl } from "@/utils/cdn";
 import {
   formatBpsToPercent,
   formatDate,
   formatPaiseToInr,
   parseRupeesToPaise
 } from "@/utils/formatters";
+import { parseFormErrorState, type FormErrorState } from "@/utils/formErrors";
 
 const UNITS = ["piece", "kg", "gram", "meter", "liter", "box", "packet", "roll", "custom"];
 
@@ -93,6 +96,10 @@ export function InventoryPage() {
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [photoEditTarget, setPhotoEditTarget] = useState<ProductRecord | null>(null);
+  const [productError, setProductError] = useState<FormErrorState | null>(null);
+  const [categoryError, setCategoryError] = useState<FormErrorState | null>(null);
+  const [adjustError, setAdjustError] = useState<FormErrorState | null>(null);
+  const [transferError, setTransferError] = useState<FormErrorState | null>(null);
 
   const [catName, setCatName] = useState("");
   const [form, setForm] = useState({
@@ -162,6 +169,15 @@ export function InventoryPage() {
 
   const handleCreateCategory = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!catName.trim()) {
+      setCategoryError({
+        summary: t("Group name is required", "श्रेणी का नाम लिखें"),
+        details: [{ field: "name", message: t("Enter group name", "श्रेणी का नाम लिखें") }],
+        fieldErrors: { name: t("Enter group name", "श्रेणी का नाम लिखें") }
+      });
+      return;
+    }
+    setCategoryError(null);
     try {
       await commerceService.createCategory({ name: catName });
       setCatName("");
@@ -169,12 +185,30 @@ export function InventoryPage() {
       toast.success(t("Category added", "नई श्रेणी बन गई"));
       void loadData();
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setCategoryError(parsed);
+      toast.error(parsed.summary);
     }
   };
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (form.name.trim().length < 2) {
+      errs.name = t("Enter item name (min 2 letters)", "सामान का नाम लिखें");
+    }
+    if (!form.sellingPrice || Number(form.sellingPrice) <= 0) {
+      errs.sellingPrice = t("Selling price must be greater than 0", "बिक्री भाव 0 से अधिक होना चाहिए");
+    }
+    if (Object.keys(errs).length > 0) {
+      setProductError({
+        summary: Object.values(errs).join(" • "),
+        details: Object.entries(errs).map(([field, message]) => ({ field, message })),
+        fieldErrors: errs
+      });
+      return;
+    }
+    setProductError(null);
     try {
       await commerceService.createProduct({
         name: form.name,
@@ -208,7 +242,12 @@ export function InventoryPage() {
       toast.success(t("Item added to stock", "नया सामान स्टॉक में जुड़ गया"));
       void loadData();
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setProductError(parsed);
+      if (parsed.fieldErrors.sku || parsed.fieldErrors.barcode || parsed.fieldErrors.gstRateBps) {
+        setShowExtraFields(true);
+      }
+      toast.error(parsed.summary);
     }
   };
 
@@ -236,6 +275,15 @@ export function InventoryPage() {
 
   const handleAdjustStock = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!adjustForm.productId) {
+      setAdjustError({
+        summary: t("Select an item first", "पहले सामान चुनें"),
+        details: [{ field: "productId", message: t("Please choose an item", "कृपया सामान चुनें") }],
+        fieldErrors: { productId: t("Please choose an item", "कृपया सामान चुनें") }
+      });
+      return;
+    }
+    setAdjustError(null);
     try {
       await commerceService.adjustStock({
         branchId: adjustForm.branchId || branches[0]?.id || "",
@@ -248,12 +296,23 @@ export function InventoryPage() {
       toast.success(t("Stock updated", "स्टॉक अपडेट हो गया"));
       void loadData();
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setAdjustError(parsed);
+      toast.error(parsed.summary);
     }
   };
 
   const handleTransferStock = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!transferForm.productId || !transferForm.fromBranchId || !transferForm.toBranchId) {
+      setTransferError({
+        summary: t("Select item and both branches", "सामान व दोनों ब्रांच चुनें"),
+        details: [{ field: "productId", message: t("Select item and branches", "सामान और ब्रांच चुनें") }],
+        fieldErrors: {}
+      });
+      return;
+    }
+    setTransferError(null);
     try {
       await commerceService.transferStock({
         fromBranchId: transferForm.fromBranchId,
@@ -266,7 +325,9 @@ export function InventoryPage() {
       toast.success(t("Stock shifted between branches", "स्टॉक दूसरी ब्रांच में भेजा गया"));
       void loadData();
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setTransferError(parsed);
+      toast.error(parsed.summary);
     }
   };
 
@@ -399,7 +460,7 @@ export function InventoryPage() {
                         >
                           {p.imageUrl ? (
                             <img
-                              src={p.imageUrl}
+                              src={resolveAssetUrl(p.imageUrl)}
                               alt={p.name}
                               className="h-10 w-10 rounded-xl border object-cover"
                             />
@@ -479,7 +540,7 @@ export function InventoryPage() {
                           >
                             {p.imageUrl ? (
                               <img
-                                src={p.imageUrl}
+                                src={resolveAssetUrl(p.imageUrl)}
                                 alt={p.name}
                                 className="h-14 w-14 rounded-2xl border object-cover shadow-xs"
                               />
@@ -654,16 +715,19 @@ export function InventoryPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleCreateProduct} className="space-y-4">
+          <form onSubmit={handleCreateProduct} noValidate className="space-y-4">
+            <FormErrorBanner error={productError} titleEn="Could not save item" titleHi="सामान सेव नहीं हो सका" />
             <div className="space-y-1.5">
               <Label className="font-semibold">{t("Item Name *", "सामान का नाम *")}</Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(productError?.fieldErrors.name)}
+                className={`h-11 rounded-xl ${productError?.fieldErrors.name ? "border-destructive" : ""}`}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder={t("e.g., Cotton Saree / Basmati Rice", "उदा. कॉटन साड़ी / चावल")}
                 required
               />
+              <FieldError message={productError?.fieldErrors.name} />
             </div>
 
             <PhotoUploadPicker
@@ -678,11 +742,13 @@ export function InventoryPage() {
               <div className="space-y-1.5">
                 <Label className="font-semibold">{t("Selling Price (₹) *", "बिक्री भाव (₹) *")}</Label>
                 <Input
-                  className="h-11 rounded-xl"
+                  aria-invalid={Boolean(productError?.fieldErrors.sellingPrice)}
+                  className={`h-11 rounded-xl ${productError?.fieldErrors.sellingPrice ? "border-destructive" : ""}`}
                   value={form.sellingPrice}
                   onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })}
                   required
                 />
+                <FieldError message={productError?.fieldErrors.sellingPrice} />
               </div>
 
               <div className="space-y-1.5">
@@ -870,14 +936,19 @@ export function InventoryPage() {
           <DialogHeader>
             <DialogTitle>{t("Add Item Group", "नई श्रेणी बनाएं")}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleCreateCategory} className="space-y-4">
-            <Input
-              className="h-11 rounded-xl"
-              placeholder={t("e.g., Sarees, Cold Drinks, Pipes", "उदा. साड़ी, किराना, पाइप")}
-              value={catName}
-              onChange={(e) => setCatName(e.target.value)}
-              required
-            />
+          <form onSubmit={handleCreateCategory} noValidate className="space-y-4">
+            <FormErrorBanner error={categoryError} titleEn="Could not add group" titleHi="श्रेणी नहीं बन सकी" />
+            <div>
+              <Input
+                aria-invalid={Boolean(categoryError?.fieldErrors.name)}
+                className="h-11 rounded-xl"
+                placeholder={t("e.g., Sarees, Cold Drinks, Pipes", "उदा. साड़ी, किराना, पाइप")}
+                value={catName}
+                onChange={(e) => setCatName(e.target.value)}
+                required
+              />
+              <FieldError message={categoryError?.fieldErrors.name} />
+            </div>
             <Button type="submit" className="h-11 w-full rounded-2xl">
               {t("Save Group", "सेव करें")}
             </Button>
@@ -891,22 +962,26 @@ export function InventoryPage() {
           <DialogHeader>
             <DialogTitle>{t("Update Item Stock", "स्टॉक की गिनती बदलें")}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleAdjustStock} className="space-y-3">
-            <Select
-              value={adjustForm.productId}
-              onValueChange={(v) => setAdjustForm({ ...adjustForm, productId: v })}
-            >
-              <SelectTrigger className="h-11 rounded-xl">
-                <SelectValue placeholder={t("Select item", "सामान चुनें")} />
-              </SelectTrigger>
-              <SelectContent>
-                {products.map((p) => (
-                  <SelectItem key={p._id} value={p._id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <form onSubmit={handleAdjustStock} noValidate className="space-y-3">
+            <FormErrorBanner error={adjustError} titleEn="Could not adjust stock" titleHi="स्टॉक अपडेट नहीं हुआ" />
+            <div>
+              <Select
+                value={adjustForm.productId}
+                onValueChange={(v) => setAdjustForm({ ...adjustForm, productId: v })}
+              >
+                <SelectTrigger className="h-11 rounded-xl">
+                  <SelectValue placeholder={t("Select item", "सामान चुनें")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {products.map((p) => (
+                    <SelectItem key={p._id} value={p._id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FieldError message={adjustError?.fieldErrors.productId} />
+            </div>
 
             <div className="grid grid-cols-2 gap-3">
               <button
@@ -959,7 +1034,8 @@ export function InventoryPage() {
           <DialogHeader>
             <DialogTitle>{t("Send Stock to Another Branch", "दूसरी ब्रांच में माल भेजें")}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleTransferStock} className="space-y-3">
+          <form onSubmit={handleTransferStock} noValidate className="space-y-3">
+            <FormErrorBanner error={transferError} titleEn="Could not transfer stock" titleHi="स्टॉक ट्रांसफर नहीं हुआ" />
             <Select
               value={transferForm.productId}
               onValueChange={(v) => setTransferForm({ ...transferForm, productId: v })}

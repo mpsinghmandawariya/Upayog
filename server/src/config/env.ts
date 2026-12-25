@@ -9,8 +9,16 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   API_PREFIX: z.string().startsWith("/").default("/api/v1"),
   CLIENT_ORIGIN: z.string().default("http://localhost:5173"),
+  CDN_BASE_URL: z.string().trim().optional(),
   MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27017/ubp_dev"),
   MONGODB_TEST_URI: z.string().min(1).default("mongodb://127.0.0.1:27017/ubp_test"),
+  MONGODB_MAX_POOL_SIZE: z.coerce.number().int().min(5).max(500).default(25),
+  MONGODB_MIN_POOL_SIZE: z.coerce.number().int().min(0).max(100).default(2),
+  MONGODB_MAX_IDLE_TIME_MS: z.coerce.number().int().min(1000).max(600000).default(60000),
+  MONGODB_WAIT_QUEUE_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(10000),
+  MONGODB_SOCKET_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300000).default(45000),
+  MONGODB_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
+  MONGODB_SERVER_SELECTION_TIMEOUT_MS: z.coerce.number().int().min(500).max(60000).default(5000),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   JWT_ACCESS_SECRET: z
     .string()

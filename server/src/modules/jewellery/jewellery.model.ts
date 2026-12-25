@@ -54,6 +54,7 @@ const jewelleryItemSchema = new Schema<IJewelleryItem>(
 );
 
 jewelleryItemSchema.index({ businessId: 1, itemCode: 1 }, { unique: true });
+jewelleryItemSchema.index({ businessId: 1, isDeleted: 1, isSold: 1, createdAt: -1 });
 
 export interface IGoldRate extends Document {
   businessId: Types.ObjectId;
@@ -103,6 +104,8 @@ const catalogueSchema = new Schema<IJewelleryCatalogue>(
   },
   { timestamps: true }
 );
+
+catalogueSchema.index({ businessId: 1, isPublished: 1 });
 
 export const JewelleryItemModel = mongoose.model<IJewelleryItem>(
   "JewelleryItem",

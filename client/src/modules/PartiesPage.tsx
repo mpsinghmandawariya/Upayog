@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BookText, CheckCircle2, ChevronDown, ChevronUp, IndianRupee, Phone, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { OdooControlPanel } from "@/components/common/OdooControlPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { useLanguage } from "@/hooks/useLanguage";
 import { extractApiError } from "@/services/apiClient";
 import { commerceService, type PartyRecord } from "@/services/commerceService";
 import { formatDate, formatPaiseToInr, parseRupeesToPaise } from "@/utils/formatters";
+import { parseFormErrorState, type FormErrorState } from "@/utils/formErrors";
 
 export function PartiesPage() {
   const { activeBusinessId } = useAuth();
@@ -24,6 +26,7 @@ export function PartiesPage() {
   const [search, setSearch] = useState("");
   const [createType, setCreateType] = useState<"CUSTOMER" | "SUPPLIER" | null>(null);
   const [showOptional, setShowOptional] = useState(false);
+  const [partyError, setPartyError] = useState<FormErrorState | null>(null);
 
   const [settleTarget, setSettleTarget] = useState<{
     partyType: "CUSTOMER" | "SUPPLIER";
@@ -68,6 +71,20 @@ export function PartiesPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (form.name.trim().length < 2) errs.name = t("Enter full name (min 2 letters)", "पूरा नाम लिखें");
+    if (!/^[0-9+\-\s]{10,15}$/.test(form.mobile.trim())) {
+      errs.mobile = t("Enter a valid 10-digit mobile number", "सही 10 अंकों का नंबर लिखें");
+    }
+    if (Object.keys(errs).length > 0) {
+      setPartyError({
+        summary: Object.values(errs).join(" • "),
+        details: Object.entries(errs).map(([field, message]) => ({ field, message })),
+        fieldErrors: errs
+      });
+      return;
+    }
+    setPartyError(null);
     try {
       if (createType === "CUSTOMER") {
         await commerceService.createCustomer(form);
@@ -81,7 +98,10 @@ export function PartiesPage() {
       setForm({ name: "", mobile: "", email: "", gstin: "", state: "", city: "", customerCategory: "RETAIL" });
       void loadData();
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setPartyError(parsed);
+      if (parsed.fieldErrors.gstin) setShowOptional(true);
+      toast.error(parsed.summary);
     }
   };
 
@@ -338,26 +358,31 @@ export function PartiesPage() {
                 : t("Add New Supplier", "नया सप्लायर जोड़ें")}
             </DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleCreate} className="space-y-4">
+          <form onSubmit={handleCreate} noValidate className="space-y-4">
+            <FormErrorBanner error={partyError} titleEn="Could not save contact" titleHi="नाम सेव नहीं हो सका" />
             <div className="space-y-1.5">
               <Label className="font-semibold">{t("Full Name *", "पूरा नाम *")}</Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(partyError?.fieldErrors.name)}
+                className={`h-11 rounded-xl ${partyError?.fieldErrors.name ? "border-destructive" : ""}`}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder={t("e.g., Ramesh Traders", "उदा. रमेश ट्रेडर्स")}
                 required
               />
+              <FieldError message={partyError?.fieldErrors.name} />
             </div>
             <div className="space-y-1.5">
               <Label className="font-semibold">{t("Mobile Number *", "मोबाइल नंबर *")}</Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(partyError?.fieldErrors.mobile)}
+                className={`h-11 rounded-xl ${partyError?.fieldErrors.mobile ? "border-destructive" : ""}`}
                 value={form.mobile}
                 onChange={(e) => setForm({ ...form, mobile: e.target.value })}
                 placeholder="9876543210"
                 required
               />
+              <FieldError message={partyError?.fieldErrors.mobile} />
             </div>
 
             <div className="rounded-2xl border bg-muted/25 p-3">

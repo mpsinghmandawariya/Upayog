@@ -44,5 +44,6 @@ const supplierSchema = new Schema<ISupplier>(
 supplierSchema.index({ businessId: 1, supplierCode: 1 }, { unique: true });
 supplierSchema.index({ businessId: 1, mobile: 1 });
 supplierSchema.index({ businessId: 1, isDeleted: 1, createdAt: -1 });
+supplierSchema.index({ businessId: 1, isDeleted: 1, outstandingPaise: -1 });
 
 export const SupplierModel = mongoose.model<ISupplier>("Supplier", supplierSchema);

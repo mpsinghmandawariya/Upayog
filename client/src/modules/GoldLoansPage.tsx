@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Coins, IndianRupee, MessageCircle, Phone, Plus, QrCode, Unlock } from "lucide-react";
 import { toast } from "sonner";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { OdooControlPanel } from "@/components/common/OdooControlPanel";
 import { PhotoUploadPicker } from "@/components/common/PhotoUploadPicker";
 import { UpiPaymentQrCard } from "@/components/common/UpiPaymentQrCard";
@@ -21,6 +22,7 @@ import {
   formatPaiseToInr,
   parseRupeesToPaise
 } from "@/utils/formatters";
+import { parseFormErrorState, type FormErrorState } from "@/utils/formErrors";
 
 export function GoldLoansPage() {
   const { activeBusinessId } = useAuth();
@@ -29,6 +31,7 @@ export function GoldLoansPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [repayLoanId, setRepayLoanId] = useState<string | null>(null);
   const [qrTarget, setQrTarget] = useState<{ amountPaise: number; note: string } | null>(null);
+  const [loanError, setLoanError] = useState<FormErrorState | null>(null);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -69,6 +72,21 @@ export function GoldLoansPage() {
 
   const handleCreateLoan = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (form.fullName.trim().length < 2) errs.fullName = t("Enter borrower name", "ग्राहक का नाम लिखें");
+    if (!/^[0-9+\-\s]{10,15}$/.test(form.mobile.trim())) errs.mobile = t("Enter valid 10-digit mobile", "सही मोबाइल नंबर लिखें");
+    if (form.address.trim().length < 3) errs.address = t("Enter village or home address", "पता लिखें");
+    if (!form.idNumber.trim()) errs.idNumber = t("Enter Aadhaar / PAN / ID number", "पहचान पत्र नंबर लिखें");
+    if (Number(form.principal) <= 0) errs.principal = t("Loan amount must be > 0", "लोन राशि 0 से अधिक हो");
+    if (Object.keys(errs).length > 0) {
+      setLoanError({
+        summary: Object.values(errs).join(" • "),
+        details: Object.entries(errs).map(([field, message]) => ({ field, message })),
+        fieldErrors: errs
+      });
+      return;
+    }
+    setLoanError(null);
     try {
       await industryService.createGoldLoan({
         customerKyc: {
@@ -97,7 +115,9 @@ export function GoldLoansPage() {
       toast.success(t("Gold loan saved safely!", "गोल्ड लोन सुरक्षित दर्ज हो गया!"));
       void loadLoans();
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setLoanError(parsed);
+      toast.error(parsed.summary);
     }
   };
 
@@ -280,33 +300,40 @@ export function GoldLoansPage() {
           <DialogHeader>
             <DialogTitle>{t("Give New Gold Loan", "नया गोल्ड लोन दर्ज करें")}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleCreateLoan} className="grid gap-3 sm:grid-cols-2">
+          <form onSubmit={handleCreateLoan} noValidate className="grid gap-3 sm:grid-cols-2">
+            <FormErrorBanner error={loanError} titleEn="Could not create gold loan" titleHi="लोन सेव नहीं हो सका" className="sm:col-span-2" />
             <div className="space-y-1">
               <Label className="font-semibold">{t("Borrower Name *", "ग्राहक का नाम *")}</Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(loanError?.fieldErrors.fullName)}
+                className={`h-11 rounded-xl ${loanError?.fieldErrors.fullName ? "border-destructive" : ""}`}
                 value={form.fullName}
                 onChange={(e) => setForm({ ...form, fullName: e.target.value })}
                 required
               />
+              <FieldError message={loanError?.fieldErrors.fullName} />
             </div>
             <div className="space-y-1">
               <Label className="font-semibold">{t("Mobile Number *", "मोबाइल नंबर *")}</Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(loanError?.fieldErrors.mobile)}
+                className={`h-11 rounded-xl ${loanError?.fieldErrors.mobile ? "border-destructive" : ""}`}
                 value={form.mobile}
                 onChange={(e) => setForm({ ...form, mobile: e.target.value })}
                 required
               />
+              <FieldError message={loanError?.fieldErrors.mobile} />
             </div>
             <div className="space-y-1 sm:col-span-2">
               <Label className="font-semibold">{t("Village / Home Address *", "गांव / घर का पता *")}</Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(loanError?.fieldErrors.address)}
+                className={`h-11 rounded-xl ${loanError?.fieldErrors.address ? "border-destructive" : ""}`}
                 value={form.address}
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
                 required
               />
+              <FieldError message={loanError?.fieldErrors.address} />
             </div>
             <div className="space-y-1">
               <Label>{t("ID Type", "पहचान पत्र")}</Label>
@@ -323,11 +350,13 @@ export function GoldLoansPage() {
             <div className="space-y-1">
               <Label>{t("ID Number *", "पहचान नंबर *")}</Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(loanError?.fieldErrors.idNumber)}
+                className={`h-11 rounded-xl ${loanError?.fieldErrors.idNumber ? "border-destructive" : ""}`}
                 value={form.idNumber}
                 onChange={(e) => setForm({ ...form, idNumber: e.target.value })}
                 required
               />
+              <FieldError message={loanError?.fieldErrors.idNumber} />
             </div>
             <div className="space-y-1">
               <Label className="font-semibold">{t("Loan Given (₹) *", "लोन राशि (₹) *")}</Label>

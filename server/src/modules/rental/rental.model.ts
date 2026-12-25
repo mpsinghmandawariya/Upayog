@@ -45,6 +45,7 @@ const rentalAssetSchema = new Schema<IRentalAsset>(
 );
 
 rentalAssetSchema.index({ businessId: 1, assetCode: 1 }, { unique: true });
+rentalAssetSchema.index({ businessId: 1, isDeleted: 1, availabilityStatus: 1 });
 
 export interface ITenant extends Document {
   businessId: Types.ObjectId;
@@ -80,6 +81,7 @@ const tenantSchema = new Schema<ITenant>(
 );
 
 tenantSchema.index({ businessId: 1, tenantCode: 1 }, { unique: true });
+tenantSchema.index({ businessId: 1, isDeleted: 1, mobile: 1 });
 
 export interface IRentalAgreement extends Document {
   businessId: Types.ObjectId;
@@ -135,6 +137,7 @@ const rentalAgreementSchema = new Schema<IRentalAgreement>(
 );
 
 rentalAgreementSchema.index({ businessId: 1, agreementNumber: 1 }, { unique: true });
+rentalAgreementSchema.index({ businessId: 1, status: 1, endDate: 1 });
 
 export interface IRentSchedule extends Document {
   businessId: Types.ObjectId;
@@ -204,6 +207,9 @@ const rentPaymentSchema = new Schema<IRentPayment>(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
+rentPaymentSchema.index({ businessId: 1, agreementId: 1, paymentDate: -1 });
+rentPaymentSchema.index({ businessId: 1, paymentDate: -1 });
+
 export interface IMaintenanceRecord extends Document {
   businessId: Types.ObjectId;
   assetId: Types.ObjectId;
@@ -226,6 +232,8 @@ const maintenanceSchema = new Schema<IMaintenanceRecord>(
   },
   { timestamps: true }
 );
+
+maintenanceSchema.index({ businessId: 1, assetId: 1, status: 1 });
 
 export const RentalAssetModel = mongoose.model<IRentalAsset>("RentalAsset", rentalAssetSchema);
 export const TenantModel = mongoose.model<ITenant>("Tenant", tenantSchema);

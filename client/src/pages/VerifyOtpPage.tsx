@@ -2,14 +2,15 @@ import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
-import { extractApiError } from "@/services/apiClient";
 import { authService } from "@/services/authService";
+import { parseFormErrorState, type FormErrorState } from "@/utils/formErrors";
 
 interface OtpState {
   mobile?: string;
@@ -29,12 +30,18 @@ export function VerifyOtpPage() {
   const [otp, setOtp] = useState("");
   const [devCode, setDevCode] = useState<string | undefined>(state.devMobileOtp);
   const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<FormErrorState | null>(null);
 
   const handleSendOtp = async () => {
     if (!target.trim()) {
-      toast.error("Enter target mobile or email first");
+      setFormError({
+        summary: "Enter your mobile number or email before requesting a code.",
+        details: [{ field: "target", message: "Contact target is required" }],
+        fieldErrors: { target: "Enter mobile number or email first" }
+      });
       return;
     }
+    setFormError(null);
     setBusy(true);
     try {
       const res = await authService.sendOtp({ target, channel });
@@ -43,7 +50,9 @@ export function VerifyOtpPage() {
         description: res.deliveryChannelStatus
       });
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setFormError(parsed);
+      toast.error(parsed.summary);
     } finally {
       setBusy(false);
     }
@@ -51,6 +60,19 @@ export function VerifyOtpPage() {
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (!target.trim()) errs.target = "Mobile number or email is required";
+    if (!/^\d{6}$/.test(otp.trim())) errs.otp = "Enter a valid 6-digit OTP code";
+    if (Object.keys(errs).length > 0) {
+      setFormError({
+        summary: Object.values(errs).join(" • "),
+        details: Object.entries(errs).map(([field, message]) => ({ field, message })),
+        fieldErrors: errs
+      });
+      return;
+    }
+
+    setFormError(null);
     setBusy(true);
     try {
       const updatedUser = await authService.verifyOtp({ target, channel, otp });
@@ -58,7 +80,9 @@ export function VerifyOtpPage() {
       toast.success(`${channel === "MOBILE_OTP" ? "Mobile" : "Email"} verified successfully!`);
       navigate("/onboarding");
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setFormError(parsed);
+      toast.error(parsed.summary);
     } finally {
       setBusy(false);
     }
@@ -96,6 +120,7 @@ export function VerifyOtpPage() {
                 setChannel("MOBILE_OTP");
                 setTarget(state.mobile || user?.mobile || "");
                 setDevCode(state.devMobileOtp);
+                setFormError(null);
               }}
             >
               Mobile OTP
@@ -108,21 +133,29 @@ export function VerifyOtpPage() {
                 setChannel("EMAIL_VERIFY");
                 setTarget(state.email || user?.email || "");
                 setDevCode(state.devEmailOtp);
+                setFormError(null);
               }}
             >
               Email Verify
             </Button>
           </div>
 
-          <form onSubmit={handleVerify} className="space-y-4">
+          <form onSubmit={handleVerify} noValidate className="space-y-4">
+            <FormErrorBanner error={formError} titleEn="Verification issue" />
+
             <div className="space-y-1.5">
               <Label>{channel === "MOBILE_OTP" ? "Mobile Number" : "Email Address"}</Label>
               <div className="flex gap-2">
-                <Input value={target} onChange={(e) => setTarget(e.target.value)} />
+                <Input
+                  value={target}
+                  onChange={(e) => setTarget(e.target.value)}
+                  aria-invalid={Boolean(formError?.fieldErrors.target)}
+                />
                 <Button type="button" variant="outline" onClick={() => void handleSendOtp()} disabled={busy}>
                   Send Code
                 </Button>
               </div>
+              <FieldError message={formError?.fieldErrors.target} />
             </div>
 
             <div className="space-y-1.5">
@@ -132,12 +165,14 @@ export function VerifyOtpPage() {
                 onChange={(e) => setOtp(e.target.value)}
                 placeholder="123456"
                 maxLength={6}
+                aria-invalid={Boolean(formError?.fieldErrors.otp)}
                 className="font-mono tracking-widest"
               />
+              <FieldError message={formError?.fieldErrors.otp} />
             </div>
 
             <div className="flex flex-col gap-2">
-              <Button type="submit" disabled={busy || otp.length !== 6}>
+              <Button type="submit" disabled={busy}>
                 {busy ? "Verifying..." : "Verify & Continue"}
               </Button>
               <Button type="button" variant="ghost" onClick={() => navigate("/onboarding")}>

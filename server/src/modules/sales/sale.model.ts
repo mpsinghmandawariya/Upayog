@@ -143,6 +143,7 @@ const saleSchema = new Schema<ISale>(
 
 saleSchema.index({ businessId: 1, invoiceNumber: 1 }, { unique: true });
 saleSchema.index({ businessId: 1, invoiceDate: -1 });
+saleSchema.index({ businessId: 1, status: 1, invoiceDate: -1 });
 saleSchema.index({ businessId: 1, customerId: 1, invoiceDate: -1 });
 saleSchema.index({ businessId: 1, salespersonUserId: 1, invoiceDate: -1 });
 
@@ -176,6 +177,8 @@ const saleItemSchema = new Schema<ISaleItem>(
   },
   { timestamps: true }
 );
+
+saleItemSchema.index({ businessId: 1, productId: 1, invoiceDate: -1 });
 
 export interface ISalesReturn extends Document {
   businessId: Types.ObjectId;
@@ -212,6 +215,8 @@ const salesReturnSchema = new Schema<ISalesReturn>(
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );
+
+salesReturnSchema.index({ businessId: 1, saleId: 1, createdAt: -1 });
 
 export const SaleModel = mongoose.model<ISale>("Sale", saleSchema);
 export const SaleItemModel = mongoose.model<ISaleItem>("SaleItem", saleItemSchema);

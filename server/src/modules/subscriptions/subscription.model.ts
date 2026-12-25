@@ -87,6 +87,8 @@ const subscriptionSchema = new Schema<ISubscription>(
   { timestamps: true }
 );
 
+subscriptionSchema.index({ status: 1, currentPeriodEnd: 1 });
+
 export const SubscriptionPlanModel = mongoose.model<ISubscriptionPlan>(
   "SubscriptionPlan",
   subscriptionPlanSchema

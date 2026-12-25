@@ -13,6 +13,7 @@ import {
   XCircle
 } from "lucide-react";
 import { toast } from "sonner";
+import { FieldError, FormErrorBanner } from "@/components/common/FormFeedback";
 import { OdooControlPanel } from "@/components/common/OdooControlPanel";
 import { PhotoUploadPicker } from "@/components/common/PhotoUploadPicker";
 import { UpiPaymentQrCard } from "@/components/common/UpiPaymentQrCard";
@@ -29,7 +30,9 @@ import { useLanguage } from "@/hooks/useLanguage";
 import { extractApiError } from "@/services/apiClient";
 import { downloadAuthenticatedFile } from "@/services/commerceService";
 import { industryService } from "@/services/industryService";
+import { resolveAssetUrl } from "@/utils/cdn";
 import { formatDate, formatPaiseToInr, parseRupeesToPaise } from "@/utils/formatters";
+import { parseFormErrorState, type FormErrorState } from "@/utils/formErrors";
 
 const ASSET_CATEGORIES = [
   { code: "HOUSE", en: "House / Flat", hi: "मकान / फ्लैट" },
@@ -59,6 +62,8 @@ export function RentalPage() {
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [payScheduleId, setPayScheduleId] = useState<string | null>(null);
   const [qrRentTarget, setQrRentTarget] = useState<{ amountPaise: number; note: string } | null>(null);
+  const [assetError, setAssetError] = useState<FormErrorState | null>(null);
+  const [tenantError, setTenantError] = useState<FormErrorState | null>(null);
 
   const [assetForm, setAssetForm] = useState({
     name: "",
@@ -127,6 +132,19 @@ export function RentalPage() {
 
   const handleAddAsset = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (assetForm.name.trim().length < 2) errs.name = t("Enter property or item name", "प्रॉपर्टी या सामान का नाम लिखें");
+    if (assetForm.addressOrLocation.trim().length < 2) errs.addressOrLocation = t("Enter address or vehicle number", "पता या नंबर लिखें");
+    if (Number(assetForm.defaultMonthlyRent) <= 0) errs.defaultMonthlyRent = t("Monthly rent must be > 0", "किराया 0 से अधिक रखें");
+    if (Object.keys(errs).length > 0) {
+      setAssetError({
+        summary: Object.values(errs).join(" • "),
+        details: Object.entries(errs).map(([field, message]) => ({ field, message })),
+        fieldErrors: errs
+      });
+      return;
+    }
+    setAssetError(null);
     try {
       await industryService.createRentalAsset({
         ...assetForm,
@@ -140,12 +158,28 @@ export function RentalPage() {
       toast.success(t("Property / item added", "प्रॉपर्टी / सामान जुड़ गया"));
       void loadAll();
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setAssetError(parsed);
+      toast.error(parsed.summary);
     }
   };
 
   const handleAddTenant = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (tenantForm.name.trim().length < 2) errs.name = t("Enter tenant full name", "किरायेदार का नाम लिखें");
+    if (!/^[0-9+\-\s]{10,15}$/.test(tenantForm.mobile.trim())) {
+      errs.mobile = t("Enter valid 10-digit mobile number", "सही 10 अंकों का नंबर लिखें");
+    }
+    if (Object.keys(errs).length > 0) {
+      setTenantError({
+        summary: Object.values(errs).join(" • "),
+        details: Object.entries(errs).map(([field, message]) => ({ field, message })),
+        fieldErrors: errs
+      });
+      return;
+    }
+    setTenantError(null);
     try {
       await industryService.createTenant(tenantForm);
       setTenantOpen(false);
@@ -153,7 +187,9 @@ export function RentalPage() {
       toast.success(t("Renter / tenant saved", "किरायेदार जुड़ गया"));
       void loadAll();
     } catch (err) {
-      toast.error(extractApiError(err).message);
+      const parsed = parseFormErrorState(err);
+      setTenantError(parsed);
+      toast.error(parsed.summary);
     }
   };
 
@@ -489,7 +525,7 @@ export function RentalPage() {
                     <div className="flex min-w-0 items-center gap-3">
                       {asset.photoUrls?.[0] ? (
                         <img
-                          src={asset.photoUrls[0]}
+                          src={resolveAssetUrl(asset.photoUrls[0])}
                           alt={asset.name}
                           className="h-14 w-14 shrink-0 rounded-2xl border object-cover"
                         />
@@ -631,7 +667,8 @@ export function RentalPage() {
           <DialogHeader>
             <DialogTitle>{t("Add House, Shop, Vehicle or Item", "मकान, दुकान या गाड़ी जोड़ें")}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleAddAsset} className="space-y-4">
+          <form onSubmit={handleAddAsset} noValidate className="space-y-4">
+            <FormErrorBanner error={assetError} titleEn="Could not save rental property" titleHi="प्रॉपर्टी सेव नहीं हो सकी" />
             <div className="space-y-1.5">
               <Label className="font-semibold">{t("What are you renting? *", "किस प्रकार की चीज़ है? *")}</Label>
               <Select
@@ -653,23 +690,27 @@ export function RentalPage() {
             <div className="space-y-1.5">
               <Label className="font-semibold">{t("Property / Item Name *", "नाम या पहचान *")}</Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(assetError?.fieldErrors.name)}
+                className={`h-11 rounded-xl ${assetError?.fieldErrors.name ? "border-destructive" : ""}`}
                 value={assetForm.name}
                 onChange={(e) => setAssetForm({ ...assetForm, name: e.target.value })}
                 placeholder={t("e.g., Shop No. 4 / 2BHK Flat / Tractor", "उदा. दुकान नं 4 / 2BHK फ्लैट / ट्रैक्टर")}
                 required
               />
+              <FieldError message={assetError?.fieldErrors.name} />
             </div>
             <div className="space-y-1.5">
               <Label className="font-semibold">
                 {t("Address or Vehicle Number *", "पता या गाड़ी नंबर *")}
               </Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(assetError?.fieldErrors.addressOrLocation)}
+                className={`h-11 rounded-xl ${assetError?.fieldErrors.addressOrLocation ? "border-destructive" : ""}`}
                 value={assetForm.addressOrLocation}
                 onChange={(e) => setAssetForm({ ...assetForm, addressOrLocation: e.target.value })}
                 required
               />
+              <FieldError message={assetError?.fieldErrors.addressOrLocation} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
@@ -713,24 +754,29 @@ export function RentalPage() {
           <DialogHeader>
             <DialogTitle>{t("Add Renter / Tenant", "नया किरायेदार जोड़ें")}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleAddTenant} className="space-y-4">
+          <form onSubmit={handleAddTenant} noValidate className="space-y-4">
+            <FormErrorBanner error={tenantError} titleEn="Could not save renter" titleHi="किरायेदार सेव नहीं हुआ" />
             <div className="space-y-1.5">
               <Label className="font-semibold">{t("Person Name *", "किरायेदार का नाम *")}</Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(tenantError?.fieldErrors.name)}
+                className={`h-11 rounded-xl ${tenantError?.fieldErrors.name ? "border-destructive" : ""}`}
                 value={tenantForm.name}
                 onChange={(e) => setTenantForm({ ...tenantForm, name: e.target.value })}
                 required
               />
+              <FieldError message={tenantError?.fieldErrors.name} />
             </div>
             <div className="space-y-1.5">
               <Label className="font-semibold">{t("Mobile Number *", "मोबाइल नंबर *")}</Label>
               <Input
-                className="h-11 rounded-xl"
+                aria-invalid={Boolean(tenantError?.fieldErrors.mobile)}
+                className={`h-11 rounded-xl ${tenantError?.fieldErrors.mobile ? "border-destructive" : ""}`}
                 value={tenantForm.mobile}
                 onChange={(e) => setTenantForm({ ...tenantForm, mobile: e.target.value })}
                 required
               />
+              <FieldError message={tenantError?.fieldErrors.mobile} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">

@@ -42,6 +42,7 @@ import {
   type ProductRecord,
   type SaleRecord
 } from "@/services/commerceService";
+import { resolveAssetUrl } from "@/utils/cdn";
 import { formatDateTime, formatPaiseToInr, parseRupeesToPaise } from "@/utils/formatters";
 
 interface CartLine {
@@ -355,7 +356,7 @@ export function PosBillingPage() {
                         <div className="flex min-w-0 items-center gap-2.5">
                           {p.imageUrl ? (
                             <img
-                              src={p.imageUrl}
+                              src={resolveAssetUrl(p.imageUrl)}
                               alt={p.name}
                               className="h-12 w-12 shrink-0 rounded-xl border object-cover"
                             />

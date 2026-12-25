@@ -121,10 +121,17 @@ apiClient.interceptors.response.use(
   }
 );
 
+export interface ApiErrorDetail {
+  field?: string;
+  message: string;
+}
+
 export interface ApiClientError {
   statusCode?: number;
   code: string;
   message: string;
+  details: ApiErrorDetail[];
+  fieldErrors: Record<string, string>;
   requestId?: string;
 }
 
@@ -133,28 +140,73 @@ interface BackendErrorShape {
   requestId?: string;
   error?: {
     code?: string;
+    details?: ApiErrorDetail[];
   };
+}
+
+function normalizeFieldKey(rawField: string): string {
+  const cleaned = rawField.replace(/^(body|query|params)\./, "").trim();
+  return cleaned;
+}
+
+function buildFieldErrorMap(details: ApiErrorDetail[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const item of details) {
+    if (!item.field || !item.message) continue;
+    const normalized = normalizeFieldKey(item.field);
+    if (normalized && !map[normalized]) {
+      map[normalized] = item.message;
+    }
+    const leaf = normalized.split(".").pop();
+    if (leaf && !map[leaf]) {
+      map[leaf] = item.message;
+    }
+  }
+  return map;
+}
+
+function formatReadableErrorMessage(baseMessage: string, details: ApiErrorDetail[]): string {
+  if (details.length === 0) return baseMessage;
+  const formattedDetails = details
+    .slice(0, 4)
+    .map((d) => {
+      const label = d.field ? normalizeFieldKey(d.field) : "";
+      return label ? `${label}: ${d.message}` : d.message;
+    })
+    .join(" • ");
+  if (details.length === 1 && baseMessage === "Request validation failed") {
+    return formattedDetails;
+  }
+  return `${baseMessage} — ${formattedDetails}`;
 }
 
 export function extractApiError(err: unknown): ApiClientError {
   if (err instanceof AxiosError) {
     const data = err.response?.data as BackendErrorShape | undefined;
+    const details = Array.isArray(data?.error?.details) ? data.error.details : [];
+    const baseMessage = data?.message ?? err.message ?? "Failed to reach API server";
     return {
       statusCode: err.response?.status,
       code: data?.error?.code ?? "NETWORK_ERROR",
-      message: data?.message ?? err.message ?? "Failed to reach API server",
+      message: formatReadableErrorMessage(baseMessage, details),
+      details,
+      fieldErrors: buildFieldErrorMap(details),
       requestId: data?.requestId
     };
   }
   if (err instanceof Error) {
     return {
       code: "CLIENT_ERROR",
-      message: err.message
+      message: err.message,
+      details: [],
+      fieldErrors: {}
     };
   }
   return {
     code: "UNKNOWN_ERROR",
-    message: "An unexpected client error occurred"
+    message: "An unexpected client error occurred",
+    details: [],
+    fieldErrors: {}
   };
 }
 

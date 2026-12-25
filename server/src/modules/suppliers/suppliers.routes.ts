@@ -8,6 +8,7 @@ import { sendSuccess } from "../../utils/apiResponse";
 import { NotFoundError } from "../../utils/appError";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { buildPaginationMeta, paginationQuerySchema } from "../../utils/pagination";
+import { buildSafeSearchRegex } from "../../utils/regex";
 import { normalizeMobile } from "../auth/auth.service";
 import { PaymentModel } from "../payments/payment.model";
 import { PurchaseModel } from "../purchases/purchase.model";
@@ -54,10 +55,11 @@ suppliersRouter.get(
       isDeleted: false
     };
     if (search) {
+      const pattern = buildSafeSearchRegex(search);
       filter.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { mobile: { $regex: search, $options: "i" } },
-        { supplierCode: { $regex: search, $options: "i" } }
+        { name: pattern },
+        { mobile: pattern },
+        { supplierCode: pattern }
       ];
     }
 
